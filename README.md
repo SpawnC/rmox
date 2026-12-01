@@ -1,4 +1,3 @@
-
 # rMox
 
 **rMox** is a statically typed systems programming language targeting Linux x86-64.
@@ -38,8 +37,8 @@ The compiler is written in C11 and translates `.rmx` source files into native EL
 Clone the repository:
 
 ```
-git clone https://github.com/SpawnC/rMox.git
-cd rMox
+git clone https://github.com/SpawnC/rmox.git
+cd rmox
 ```
 
 Build the compiler:
@@ -86,10 +85,10 @@ Every executable program must contain a `main` function returning an integer exi
 rMox is statically typed. Variables require an explicit type and initialization.
 
 ```
-int age = 18;
-bool enabled = true;
-char letter = 'A';
-string message = "Hello";
+var int age = 18;
+var bool enabled = true;
+var char letter = 'A';
+var string message = "Hello";
 ```
 
 Built-in types:
@@ -100,7 +99,7 @@ Built-in types:
 - `string` — pointer to a null-terminated byte string.
 - `void` — represents the absence of a value.
 - `ptr[T]` — typed pointer to `T`.
-- `T[N]` — fixed-size array containing `N` elements.
+- `array T [N]` — fixed-size array containing `N` elements.
 
 Custom types can also be defined using structures and enumerations.
 
@@ -140,7 +139,7 @@ func add(int a, int b) -> int {
 }
 
 func main() -> int {
-    int result = add(10, 20);
+    var int result = add(10, 20);
     print_int(result);
     return 0;
 }
@@ -169,7 +168,7 @@ if (x > 10) {
 rMox supports `while` and `for` loops.
 
 ```
-int i = 0;
+var int i = 0;
 
 while (i < 5) {
     print_int(i);
@@ -178,7 +177,7 @@ while (i < 5) {
 ```
 
 ```
-for (int i = 0; i < 10; i = i + 1) {
+for (var int i = 0; i < 10; i = i + 1) {
     print_int(i);
 }
 ```
@@ -224,13 +223,13 @@ rMox supports explicitly typed pointers.
 The address-of operator `&` obtains a variable's address.
 
 ```
-ptr[int] p = &x;
+var ptr[int] p = &x;
 ```
 
 The `^` operator dereferences a pointer.
 
 ```
-int value = p^;
+var int value = p^;
 ```
 
 Pointers are explicitly typed. There is no `void*` or function pointer support.
@@ -242,7 +241,7 @@ Pointer validity and memory lifetimes are the programmer's responsibility.
 rMox supports fixed-size arrays whose lengths are determined at compile time.
 
 ```
-int numbers[5];
+var array int [5] numbers;
 ```
 
 Array accesses are checked at runtime. Accessing an element outside the array bounds causes a runtime trap.
@@ -263,10 +262,9 @@ Execution continues from the point where the previous yield occurred.
 
 ## Asynchronous Tasks
 
-rMox provides basic asynchronous execution through `spawn` and `await`.
+Asynchronous functions are declared with `async`.
 
-- `spawn` starts a task and returns an integer task handle.
-- `await` waits for a task to complete.
+Use `spawn` to start a task and `await` to wait for a task to complete.
 
 The runtime supports up to 16 concurrent tasks and uses `fork` and `pipe` for task execution and communication.
 
@@ -352,7 +350,7 @@ The current version has several limitations:
 ## Project Structure
 
 ```
-rMox/
+rmox/
 ├── src/
 │   └── runtime/
 ├── examples/
@@ -365,10 +363,10 @@ The project also includes the compiler implementation and supporting source file
 
 ## Documentation
 
-For a more detailed explanation of the language syntax, semantics, and compiler options, see the **rMox Language Guide 1.0** included in the repository.
+For a more detailed explanation of the language syntax, semantics, and compiler options, see [LanguageGuide.md](LanguageGuide.md).
 
 ## License
 
 rMox is released under the MIT License.
 
-See [LICENSE](LICENSE) for details.
+See [LICENSE](LICENSE) for details
