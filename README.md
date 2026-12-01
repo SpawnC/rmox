@@ -363,6 +363,7 @@ The project also includes the compiler implementation and supporting source file
 
 ## Documentation
 
+WikiBooks:[https://ru.wikibooks.org/wiki/RMox](https://ru.wikibooks.org/wiki/RMox)
 For a more detailed explanation of the language syntax, semantics, and compiler options, see [LanguageGuide.md](LanguageGuide.md).
 
 ## License
