@@ -24,6 +24,11 @@ The compiler is written in C11 and translates `.rmx` source files into native EL
 - Built-in standard library
 - Runtime error handling
 
+## In development
+
+- Constant folding
+- peephole
+
 ## Requirements
 
 - Linux x86-64
