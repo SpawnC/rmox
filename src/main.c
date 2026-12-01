@@ -1,0 +1,612 @@
+//main.c
+#include "compiler.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+#include <unistd.h>
+#include <sys/wait.h>
+
+void *xmalloc(size_t size) {
+    void *p = malloc(size);
+    if (!p) {
+        fprintf(stderr, "out of memory\n");
+        exit(1);
+    }
+    return p;
+}
+
+void *xrealloc(void *ptr, size_t size) {
+    void *p = realloc(ptr, size);
+    if (!p && size) {
+        fprintf(stderr, "out of memory\n");
+        exit(1);
+    }
+    return p;
+}
+
+char *strndup_own(const char *s, size_t n) {
+    char *p = xmalloc(n + 1);
+    memcpy(p, s, n);
+    p[n] = '\0';
+    return p;
+}
+
+void arena_init(Arena *a) {
+    if (!a) return;
+    memset(a, 0, sizeof(*a));
+}
+
+void *arena_alloc(Arena *a, size_t size) {
+    if (!a) return xmalloc(size);
+    if (size == 0) size = 1;
+    size = (size + 7u) & ~((size_t)7u);
+    if (a->nblocks == 0 || a->used[a->nblocks - 1] + size > RMOX_ARENA_BLOCK) {
+        if (a->nblocks >= 64) {
+            fprintf(stderr, "rmoxc: arena exhausted\n");
+            exit(1);
+        }
+        size_t blk = size > RMOX_ARENA_BLOCK ? size : (size_t)RMOX_ARENA_BLOCK;
+        a->blocks[a->nblocks] = xmalloc(blk);
+        a->used[a->nblocks] = 0;
+        a->nblocks++;
+        if (blk > (size_t)RMOX_ARENA_BLOCK) {
+            a->used[a->nblocks - 1] = blk;
+            return a->blocks[a->nblocks - 1];
+        }
+    }
+    int b = a->nblocks - 1;
+    void *p = a->blocks[b] + a->used[b];
+    a->used[b] += size;
+    return p;
+}
+
+char *arena_strndup(Arena *a, const char *s, size_t n) {
+    char *p = arena_alloc(a, n + 1);
+    if (s && n) memcpy(p, s, n);
+    p[n] = '\0';
+    return p;
+}
+
+void arena_reset(Arena *a) {
+    if (!a) return;
+    for (int i = 0; i < a->nblocks; i++) {
+        free(a->blocks[i]);
+        a->blocks[i] = NULL;
+        a->used[i] = 0;
+    }
+    a->nblocks = 0;
+}
+static void print_source_caret(Compiler *c, int line, int col) {
+    if (!c || !c->source || line <= 0) return;
+    const char *s = c->source;
+    int ln = 1;
+    while (*s && ln < line) {
+        if (*s == '\n') ln++;
+        s++;
+    }
+    if (ln != line) return;
+    const char *start = s;
+    while (*s && *s != '\n') s++;
+    int len = (int)(s - start);
+    if (len > 120) len = 120;
+    fprintf(stderr, "  %4d | %.*s\n", line, len, start);
+    fprintf(stderr, "       | ");
+    int cpos = col > 0 ? col - 1 : 0;
+    if (cpos > len) cpos = len;
+    for (int i = 0; i < cpos; i++)
+        fputc(start[i] == '\t' ? '\t' : ' ', stderr);
+    fprintf(stderr, "^\n");
+}
+
+void error_at(Compiler *c, Token *tok, const char *fmt, ...) {
+    int line = tok ? tok->line : 0, col = tok ? tok->col : 0;
+    fprintf(stderr, "%s:%d:%d: error: ",
+            c->filename ? c->filename : "<source>", line, col);
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    print_source_caret(c, line, col);
+    c->error_count++;
+    c->had_error = true;
+}
+
+void error_at_node(Compiler *c, AstNode *node, const char *fmt, ...) {
+    int line = node ? node->line : 0, col = node ? node->col : 0;
+    fprintf(stderr, "%s:%d:%d: error: ",
+            c->filename ? c->filename : "<source>", line, col);
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    print_source_caret(c, line, col);
+    c->error_count++;
+    c->had_error = true;
+}
+
+void diag_error(Compiler *c, AstNode *node, const char *code, const char *fmt, ...) {
+    int line = node ? node->line : 0, col = node ? node->col : 0;
+    fprintf(stderr, "%s:%d:%d: error (%s): ",
+            c->filename ? c->filename : "<source>", line, col,
+            code ? code : "r?");
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+    print_source_caret(c, line, col);
+    c->error_count++;
+    c->had_error = true;
+}
+
+void diag_warn(Compiler *c, AstNode *node, const char *code, const char *fmt, ...) {
+    int line = node ? node->line : 0, col = node ? node->col : 0;
+    fprintf(stderr, "%s:%d:%d: warning (%s): ",
+            c->filename ? c->filename : "<source>", line, col,
+            code ? code : "r?");
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+}
+
+void diag_moral(Compiler *c, AstNode *node, const char *code, const char *msg) {
+    int line = node ? node->line : 0, col = node ? node->col : 0;
+    fprintf(stderr, "%s:%d:%d: moral error (%s): %s\n",
+            c->filename ? c->filename : "<source>", line, col,
+            code ? code : "r5",
+            msg ? msg : "okah.");
+    print_source_caret(c, line, col);
+    (void)c;
+}
+static char *read_file(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        fprintf(stderr, "cannot open %s\n", path);
+        return NULL;
+    }
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *buf = xmalloc((size_t)size + 1);
+    if (fread(buf, 1, (size_t)size, f) != (size_t)size) {
+        fclose(f);
+        free(buf);
+        return NULL;
+    }
+    buf[size] = '\0';
+    fclose(f);
+    return buf;
+}
+
+static void usage(const char *prog) {
+    fprintf(stderr,
+        "rMox compiler %s - IR -> x86-64\n"
+        "Usage: %s [options] <file.rmx>\n"
+        "\n"
+        "Options:\n"
+        "  -o <file>     output file (default: a.out binary, or *.asm with -S)\n"
+        "  -S            emit NASM assembly only (do not assemble/link)\n"
+        "  -c            assemble to object file only (no link)\n"
+        "  -run          compile, link, and execute immediately\n"
+        "  -v, --version print version and exit\n"
+        "  --verbose     extra progress messages\n"
+        "  --help        show this help\n"
+        "\n"
+        "Pipeline: parse -> import -> check -> semantic -> IR -> NASM\n"
+        "          -> nasm -f elf64 -> ld  (when not -S)\n"
+        "Set NASM=/path/to/nasm if it is not on PATH.\n",
+        RMOX_VERSION_STRING, prog);
+}
+
+static int find_nasm(char *path, size_t path_sz) {
+    const char *env = getenv("NASM");
+    if (env && env[0] && access(env, X_OK) == 0) {
+        snprintf(path, path_sz, "%s", env);
+        return 1;
+    }
+    static const char *candidates[] = {
+        "nasm",
+        "/tmp/nasm-install/bin/nasm",
+        "/usr/bin/nasm",
+        "/usr/local/bin/nasm",
+        NULL
+    };
+    for (int i = 0; candidates[i]; i++) {
+        if (strchr(candidates[i], '/')) {
+            if (access(candidates[i], X_OK) == 0) {
+                snprintf(path, path_sz, "%s", candidates[i]);
+                return 1;
+            }
+        } else {
+            const char *pathenv = getenv("PATH");
+            if (!pathenv) continue;
+            char buf[4096];
+            snprintf(buf, sizeof buf, "%s", pathenv);
+            char *dir = buf;
+            while (dir && *dir) {
+                char *colon = strchr(dir, ':');
+                if (colon) *colon = '\0';
+                char full[4600];
+                snprintf(full, sizeof full, "%s/%s", dir, candidates[i]);
+                if (access(full, X_OK) == 0) {
+                    snprintf(path, path_sz, "%s", full);
+                    return 1;
+                }
+                dir = colon ? colon + 1 : NULL;
+            }
+        }
+    }
+    return 0;
+}
+
+static int ends_with(const char *s, const char *suf) {
+    size_t ls = strlen(s), lf = strlen(suf);
+    return ls >= lf && strcmp(s + ls - lf, suf) == 0;
+}
+static int run_cmd(const char *cmd, int verbose) {
+    if (verbose)
+        fprintf(stderr, "rmoxc: %s\n", cmd);
+    int st = system(cmd);
+    if (st == -1) return 127;
+    if (WIFEXITED(st)) return WEXITSTATUS(st);
+    return 1;
+}
+
+#define MAX_IMPORTED 64
+static char *imported_files[MAX_IMPORTED];
+static int imported_count = 0;
+
+static int already_imported(const char *path) {
+    for (int i = 0; i < imported_count; i++) {
+        if (imported_files[i] && strcmp(imported_files[i], path) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static void mark_imported(const char *path) {
+    if (imported_count >= MAX_IMPORTED || !path) return;
+    imported_files[imported_count++] = strndup_own(path, strlen(path));
+}
+
+static char *path_dirname(const char *path, char *buf, size_t buflen) {
+    if (!path || !buf || buflen < 2) return NULL;
+    size_t n = strlen(path);
+    while (n > 0 && path[n - 1] != '/') n--;
+    if (n == 0) {
+        snprintf(buf, buflen, ".");
+        return buf;
+    }
+    if (n >= buflen) n = buflen - 1;
+    memcpy(buf, path, n);
+    buf[n] = '\0';
+    while (n > 1 && buf[n - 1] == '/') { buf[--n] = '\0'; }
+    return buf;
+}
+
+static void strip_quotes(char *s) {
+    if (!s || !*s) return;
+    size_t n = strlen(s);
+    if (n >= 2 && s[0] == '"' && s[n - 1] == '"') {
+        memmove(s, s + 1, n - 2);
+        s[n - 2] = '\0';
+    }
+}
+
+static void path_join(char *out, size_t outlen, const char *dir, const char *rel) {
+    if (rel && rel[0] == '/') {
+        snprintf(out, outlen, "%s", rel);
+        return;
+    }
+    snprintf(out, outlen, "%s/%s", dir ? dir : ".", rel ? rel : "");
+}
+
+static int resolve_imports_in(Compiler *host, AstNode *program, const char *from_file);
+
+static AstNode *parse_file_as_program(Compiler *host, const char *path) {
+    char *src = read_file(path);
+    if (!src) return NULL;
+
+    Compiler sub;
+    memset(&sub, 0, sizeof sub);
+    sub.error_count = host->error_count;
+    sub.had_error = host->had_error;
+
+    lexer_init(&sub, path, src);
+    AstNode *prog = parse_program(&sub);
+    host->error_count = sub.error_count;
+    host->had_error = sub.had_error;
+    (void)src;
+    return prog;
+}
+
+static void prepend_decl(AstNode *program, AstNode *decl) {
+    if (!program || program->kind != AST_BLOCK || !decl) return;
+    int n = program->as.block.stmt_count;
+    program->as.block.stmts = xrealloc(program->as.block.stmts, sizeof(AstNode*) * (n + 1));
+    memmove(program->as.block.stmts + 1, program->as.block.stmts, sizeof(AstNode*) * (size_t)n);
+    program->as.block.stmts[0] = decl;
+    program->as.block.stmt_count = n + 1;
+}
+
+static int resolve_imports_in(Compiler *host, AstNode *program, const char *from_file) {
+    if (!program || program->kind != AST_BLOCK) return 1;
+
+    char dir[512];
+    path_dirname(from_file, dir, sizeof dir);
+    int original = program->as.block.stmt_count;
+    for (int i = 0; i < original; i++) {
+        AstNode *d = program->as.block.stmts[i];
+        if (!d || d->kind != AST_IMPORT) continue;
+        if (!d->as.import_path) {
+            diag_error(host, d, "r1", "import without path");
+            continue;
+        }
+
+        char rel[512];
+        snprintf(rel, sizeof rel, "%s", d->as.import_path);
+        strip_quotes(rel);
+        if (!strchr(rel, '.') && !strchr(rel, '/')) {
+            size_t L = strlen(rel);
+            if (L + 5 < sizeof rel) {
+                strcat(rel, ".rmx");
+            }
+        }
+      
+        char candidates[5][1024];
+        int nc = 0;
+        path_join(candidates[nc++], sizeof candidates[0], dir, rel);
+        snprintf(candidates[nc++], sizeof candidates[0], "%s", rel);
+        path_join(candidates[nc++], sizeof candidates[0], "examples", rel);
+        path_join(candidates[nc++], sizeof candidates[0], "lib", rel);
+        {
+            char libdir[600];
+            snprintf(libdir, sizeof libdir, "%s/lib", dir);
+            path_join(candidates[nc++], sizeof candidates[0], libdir, rel);
+        }
+
+        char full[1024];
+        full[0] = '\0';
+        AstNode *imported = NULL;
+        for (int ci = 0; ci < nc; ci++) {
+            if (already_imported(candidates[ci])) {
+                full[0] = '\0'; 
+                imported = NULL;
+                snprintf(full, sizeof full, "%s", candidates[ci]);
+                break;
+            }
+            FILE *probe = fopen(candidates[ci], "rb");
+            if (!probe) continue;
+            fclose(probe);
+            snprintf(full, sizeof full, "%s", candidates[ci]);
+            imported = parse_file_as_program(host, full);
+            if (imported) break;
+        }
+
+        if (full[0] && already_imported(full) && !imported) {
+            continue;
+        }
+        if (!imported || !full[0]) {
+            diag_warn(host, d, "r1", "cannot import '%s' (searched next to file, ., examples/, lib/)", rel);
+            continue;
+        }
+        mark_imported(full);
+        if (!resolve_imports_in(host, imported, full))
+            return 0;
+
+        //Export visibility
+        if (imported->kind == AST_BLOCK) {
+            int has_export = 0;
+            for (int j = 0; j < imported->as.block.stmt_count; j++) {
+                AstNode *id = imported->as.block.stmts[j];
+                if (id && id->kind == AST_FUNC_DECL && id->as.func.is_export)
+                    has_export = 1;
+            }
+            for (int j = imported->as.block.stmt_count - 1; j >= 0; j--) {
+                AstNode *id = imported->as.block.stmts[j];
+                if (!id) continue;
+                if (id->kind == AST_IMPORT) continue;
+                if (id->kind == AST_FUNC_DECL) {
+                    if (has_export && !id->as.func.is_export)
+                        continue; 
+                }
+                prepend_decl(program, id);
+            }
+        }
+    }
+    return 1;
+}
+
+int main(int argc, char **argv) {
+    const char *input  = NULL;
+    const char *output = NULL; 
+    int verbose = 0;
+    int asm_only = 0;   
+    int obj_only = 0;   
+    int do_run = 0;     
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
+            output = argv[++i];
+        } else if (strcmp(argv[i], "-S") == 0) {
+            asm_only = 1;
+        } else if (strcmp(argv[i], "-c") == 0) {
+            obj_only = 1;
+        } else if (strcmp(argv[i], "-run") == 0) {
+            do_run = 1;
+        } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
+            printf("rmoxc %s (IR backend, x86-64 NASM)\n", RMOX_VERSION_STRING);
+            return 0;
+        } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
+            usage(argv[0]);
+            return 0;
+        } else if (strcmp(argv[i], "--verbose") == 0) {
+            verbose = 1;
+        } else if (argv[i][0] != '-') {
+            input = argv[i];
+        } else {
+            fprintf(stderr, "unknown option %s\n", argv[i]);
+            usage(argv[0]);
+            return 1;
+        }
+    }
+
+    if (!input) {
+        usage(argv[0]);
+        return 1;
+    }
+
+    if (!output) {
+        if (asm_only) output = "a.out.asm";
+        else if (obj_only) output = "a.out.o";
+        else if (do_run) output = "/tmp/rmox_run.bin";
+        else output = "a.out";
+    }
+    if (do_run) {
+        asm_only = 0;
+        obj_only = 0;
+    }
+  
+    if (ends_with(output, ".asm") || ends_with(output, ".s"))
+        asm_only = 1;
+    if (ends_with(output, ".o") && !asm_only)
+        obj_only = 1;
+
+    if (verbose)
+        fprintf(stderr, "rmoxc: compiling %s -> %s%s\n", input, output,
+                asm_only ? " (asm)" : obj_only ? " (obj)" : " (binary)");
+
+    char *source = read_file(input);
+    if (!source) return 1;
+
+    Compiler c;
+    memset(&c, 0, sizeof c);
+
+    lexer_init(&c, input, source);
+    AstNode *program = parse_program(&c);
+    if (c.error_count > 0) {
+        fprintf(stderr, "rmoxc: %d error(s) in parse phase\n", c.error_count);
+        free(source);
+        return 1;
+    }
+
+    mark_imported(input);
+    if (!resolve_imports_in(&c, program, input)) {
+        fprintf(stderr, "rmoxc: import resolution failed\n");
+        free(source);
+        return 1;
+    }
+    if (c.error_count > 0) {
+        fprintf(stderr, "rmoxc: %d error(s) in import phase\n", c.error_count);
+        free(source);
+        return 1;
+    }
+
+    if (!check_names(&c, program)) {
+        fprintf(stderr, "rmoxc: name check failed\n");
+        free(source);
+        return 1;
+    }
+
+    if (!semantic_analyze(&c, program)) {
+        fprintf(stderr, "rmoxc: semantic analysid failed\n");
+        free(source);
+        return 1;
+    }
+
+    char asm_path[512];
+    char obj_path[512];
+    int temp_asm = 0;
+    int temp_obj = 0;
+
+    if (asm_only) {
+        snprintf(asm_path, sizeof asm_path, "%s", output);
+    } else {
+        snprintf(asm_path, sizeof asm_path, "%s.rmox.asm", output);
+        temp_asm = 1;
+    }
+
+    if (!ir_compile(&c, program, asm_path)) {
+        fprintf(stderr, "rmoxc: code generation failed\n");
+        free(source);
+        return 1;
+    }
+
+    if (asm_only) {
+        printf("rmoxc: %s -> %s\n", input, asm_path);
+        compiler_free_ast(&c);
+        free(source);
+        return 0;
+    }
+  
+    char nasm[512];
+    if (!find_nasm(nasm, sizeof nasm)) {
+        fprintf(stderr,
+            "rmoxc: nasm not found - assembly left at %s\n"
+            "        install nasm or set NASM=/path/to/nasm\n"
+            "        (or use -S to emit assembly only)\n",
+            asm_path);
+        free(source);
+        return 1;
+    }
+
+    if (obj_only) {
+        snprintf(obj_path, sizeof obj_path, "%s", output);
+    } else {
+        snprintf(obj_path, sizeof obj_path, "%s.rmox.o", output);
+        temp_obj = 1;
+    }
+
+    {
+        char cmd[2048];
+        snprintf(cmd, sizeof cmd, "\"%s\" -f elf64 -o \"%s\" \"%s\"",
+                 nasm, obj_path, asm_path);
+        int rc = run_cmd(cmd, verbose);
+        if (rc != 0) {
+            fprintf(stderr, "rmoxc: nasm failed (exit %d)\n", rc);
+            free(source);
+            return 1;
+        }
+    }
+
+    if (obj_only) {
+        if (temp_asm) unlink(asm_path);
+        printf("rmoxc: %s -> %s\n", input, obj_path);
+        free(source);
+        return 0;
+    }
+
+    {
+        char cmd[2048];
+        snprintf(cmd, sizeof cmd, "ld -o \"%s\" \"%s\"", output, obj_path);
+        int rc = run_cmd(cmd, verbose);
+        if (rc != 0) {
+            fprintf(stderr, "rmoxc: ld failed (exit %d)\n", rc);
+            free(source);
+            return 1;
+        }
+    }
+
+    if (temp_asm) unlink(asm_path);
+    if (temp_obj) unlink(obj_path);
+
+    printf("rmoxc: %s -> %s\n", input, output);
+
+    if (do_run) {
+        char cmd[1024];
+        snprintf(cmd, sizeof cmd, "\"%s\"", output);
+        int rc = run_cmd(cmd, verbose);
+        compiler_free_ast(&c);
+        free(source);
+        return rc;
+    }
+
+    compiler_free_ast(&c);
+    free(source);
+    return 0;
+}
