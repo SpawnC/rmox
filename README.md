@@ -37,6 +37,8 @@ The compiler is written in C11 and translates `.rmx` source files into native EL
 - `float` type
 - `print_float`
 
+- **1.6** — function pointers, human-readable `any`/`voidptr` (not a stub)
+  
 ## Requirements
 
 - Linux x86-64
