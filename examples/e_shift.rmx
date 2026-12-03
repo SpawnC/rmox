@@ -1,0 +1,12 @@
+func main() {
+    print_int(1 << 4);
+    print(" ");
+    print_int(64 >> 3);
+    print(" ");
+    var int x = 3;
+    print_int(x << 2);
+    print(" ");
+    print_int(x >> 1);
+    print("\n");
+    return 0;
+}
