@@ -526,6 +526,245 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                 symtab_insert(c, &c->symbols, node->as.enum_decl.name, SYM_ENUM, t, node);
 
                 for (int i = 0; i < node->as.enum_decl.variant_count; i++) {
+                  б->type = callee_t->return_type;
+            else
+                node->type = type_new(TYPE_INT);
+            return node->type;
+        }
+
+        case AST_ASSIGN: {
+            Type *tt = analyze_expr(c, node->as.assign.target);
+            Type *vt = analyze_expr(c, node->as.assign.value);
+            if (!type_equal(tt, vt) && tt->kind != TYPE_ERROR && vt->kind != TYPE_ERROR) {
+                diag_error(c, node, "r3", "type mismatch in assignment");
+            }
+            node->type = tt;
+            return tt;
+        }
+
+        case AST_INDEX: {
+            Type *ot = analyze_expr(c, node->as.access.object);
+            if (node->as.access.index)
+                analyze_expr(c, node->as.access.index);
+            if (ot && ot->kind == TYPE_PTR && ot->base)
+                node->type = ot->base;
+            else if (ot && ot->kind == TYPE_ARRAY && ot->base)
+                node->type = ot->base;
+            else
+                node->type = type_new(TYPE_INT);
+            return node->type;
+        }
+
+        case AST_MEMBER: {
+            Type *obj_t = analyze_expr(c, node->as.access.object);
+            node->as.access.field_offset = -1;
+            node->as.access.field_index = -1;
+            if (obj_t && obj_t->kind == TYPE_STRUCT && obj_t->fields && node->as.access.member) {
+                for (int i = 0; i < obj_t->field_count; i++) {
+                    if (obj_t->fields[i].name &&
+                        strcmp(obj_t->fields[i].name, node->as.access.member) == 0) {
+                        node->as.access.field_index = i;
+                        node->as.access.field_offset = obj_t->fields[i].offset;
+                        node->type = obj_t->fields[i].type ? obj_t->fields[i].type
+                                                           : type_new(TYPE_INT);
+                        return node->type;
+                    }
+                }
+                diag_error(c, node, "r2", "no field '%s' in struct '%s'",
+                           node->as.access.member,
+                           obj_t->name ? obj_t->name : "?");
+            }
+
+            node->type = type_new(TYPE_INT);
+            return node->type;
+        }
+
+        case AST_DEREF:
+            analyze_expr(c, node->as.access.object);
+            node->type = type_new(TYPE_INT);
+            return node->type;
+
+        case AST_OR_HANDLER: {
+            Type *lt = analyze_expr(c, node->as.binary.left);
+            if (node->as.binary.right)
+                analyze_stmt(c, node->as.binary.right);
+            node->type = lt ? lt : type_new(TYPE_INT);
+            return node->type;
+        }
+
+        case AST_AWAIT:
+            if (node->as.ret_expr)
+                node->type = analyze_expr(c, node->as.ret_expr);
+            else
+                node->type = type_new(TYPE_INT);
+            return node->type;
+
+        default:
+            node->type = type_new(TYPE_ERROR);
+            return node->type;
+    }
+}
+
+static void analyze_stmt(Compiler *c, AstNode *node) {
+    if (!node) return;
+
+    switch (node->kind) {
+        case AST_VAR_DECL:
+        case AST_CONST_DECL: {
+            Type *ty = node->as.var_decl.decl_type;
+
+            if (ty && ty->kind == TYPE_STRUCT && ty->name) {
+                Symbol *st = symtab_lookup(&c->symbols, ty->name);
+                if (st && st->type && st->type->kind == TYPE_STRUCT)
+                    ty = st->type;
+            } else if (ty && ty->kind == TYPE_ENUM && ty->name) {
+                Symbol *st = symtab_lookup(&c->symbols, ty->name);
+                if (st && st->type) ty = st->type;
+            } else if (ty && ty->name) {
+
+                Symbol *st = symtab_lookup(&c->symbols, ty->name);
+                if (st && st->kind == SYM_TYPEDEF && st->type)
+                    ty = st->type;
+            }
+            node->as.var_decl.decl_type = ty;
+
+            if (ty && ty->kind == TYPE_AUTO && node->as.var_decl.init) {
+                ty = analyze_expr(c, node->as.var_decl.init);
+                node->as.var_decl.decl_type = ty;
+            } else if (node->as.var_decl.init) {
+                Type *it = analyze_expr(c, node->as.var_decl.init);
+                if (ty && it && ty->kind != TYPE_AUTO && ty->kind != TYPE_ERROR &&
+                    it->kind != TYPE_ERROR && !type_equal(ty, it)) {
+                    if (ty->kind != TYPE_PTR && it->kind != TYPE_PTR &&
+                        ty->kind != TYPE_STRUCT && it->kind != TYPE_STRUCT) {
+                        diag_error(c, node, "r3", "initializer type mismatch");
+                    }
+                }
+            }
+            if (!ty) ty = type_new(TYPE_INT);
+            symtab_insert(c, &c->symbols, node->as.var_decl.name,
+                          node->as.var_decl.is_const ? SYM_CONST : SYM_VAR,
+                          ty, node);
+            break;
+        }
+
+        case AST_FUNC_DECL: {
+            Type *ft = type_new(TYPE_FUNC);
+            ft->return_type = node->as.func.return_type ?
+                              node->as.func.return_type : type_new(TYPE_VOID);
+            ft->param_count = node->as.func.param_count;
+            ft->param_types = node->as.func.param_types;
+            symtab_insert(c, &c->symbols, node->as.func.name, SYM_FUNC, ft, node);
+
+            symtab_push(&c->symbols);
+            for (int i = 0; i < node->as.func.param_count; i++) {
+                symtab_insert(c, &c->symbols,
+                              node->as.func.param_names[i],
+                              SYM_VAR,
+                              node->as.func.param_types[i],
+                              node);
+            }
+            int saved_tier = c->current_tier;
+            c->current_tier = node->as.func.tier;
+            c->current_func_return = ft->return_type;
+            analyze_stmt(c, node->as.func.body);
+            c->current_func_return = NULL;
+            c->current_tier = saved_tier;
+            symtab_pop(&c->symbols);
+            break;
+        }
+
+        case AST_BLOCK:
+            symtab_push(&c->symbols);
+            for (int i = 0; i < node->as.block.stmt_count; i++)
+                analyze_stmt(c, node->as.block.stmts[i]);
+
+            for (int bi = 0; bi < SYMBOL_TABLE_SIZE; bi++) {
+                for (Symbol *s = c->symbols.buckets[bi]; s; s = s->next) {
+                    if (s->scope_depth != c->symbols.depth) continue;
+                    if (s->kind != SYM_VAR && s->kind != SYM_CONST) continue;
+                    if (s->is_used || !s->name || s->name[0] == '_') continue;
+                    fprintf(stderr, "%s:%d:%d: warning (r7): unused variable '%s'\n",
+                            c->filename ? c->filename : "<source>",
+                            s->node ? s->node->line : 0,
+                            s->node ? s->node->col : 0,
+                            s->name);
+                }
+            }
+            symtab_pop(&c->symbols);
+            break;
+
+        case AST_IF:
+            analyze_expr(c, node->as.if_stmt.cond);
+            analyze_stmt(c, node->as.if_stmt.then_body);
+            analyze_stmt(c, node->as.if_stmt.else_body);
+            break;
+
+        case AST_WHILE:
+            analyze_expr(c, node->as.while_stmt.cond);
+            analyze_stmt(c, node->as.while_stmt.body);
+            break;
+
+        case AST_FOR:
+            analyze_stmt(c, node->as.for_stmt.init);
+            if (node->as.for_stmt.cond) analyze_expr(c, node->as.for_stmt.cond);
+            if (node->as.for_stmt.step) analyze_expr(c, node->as.for_stmt.step);
+            analyze_stmt(c, node->as.for_stmt.body);
+            break;
+
+        case AST_FOR_IN:
+            analyze_expr(c, node->as.for_in.iterable);
+            if (node->as.for_in.var_name) {
+                Type *ty = node->as.for_in.var_type ? node->as.for_in.var_type : type_new(TYPE_INT);
+                symtab_insert(c, &c->symbols, node->as.for_in.var_name, SYM_VAR, ty, node);
+            }
+            analyze_stmt(c, node->as.for_in.body);
+            break;
+
+        case AST_SWITCH:
+            if (node->as.switch_stmt.cond)
+                analyze_expr(c, node->as.switch_stmt.cond);
+            for (int i = 0; i < node->as.switch_stmt.case_count; i++) {
+                AstNode *cs = node->as.switch_stmt.cases[i];
+                if (!cs) continue;
+                if (cs->as.case_stmt.value)
+                    analyze_expr(c, cs->as.case_stmt.value);
+                if (cs->as.case_stmt.body)
+                    analyze_stmt(c, cs->as.case_stmt.body);
+            }
+            if (node->as.switch_stmt.default_body)
+                analyze_stmt(c, node->as.switch_stmt.default_body);
+            break;
+
+        case AST_STRUCT_DECL:
+            if (node->as.struct_decl.name) {
+                Type *t = type_new(TYPE_STRUCT);
+                t->name = node->as.struct_decl.name;
+                t->field_count = node->as.struct_decl.field_count;
+                if (t->field_count > 0) {
+                    t->fields = xmalloc(sizeof(StructField) * (size_t)t->field_count);
+                    int offset = 0;
+                    for (int i = 0; i < t->field_count; i++) {
+                        StructField *src = &node->as.struct_decl.fields[i];
+                        t->fields[i].name = src->name;
+                        t->fields[i].type = src->type ? src->type : type_new(TYPE_INT);
+                        t->fields[i].offset = offset;
+
+                        offset += 8;
+                        src->offset = t->fields[i].offset;
+                    }
+                }
+                symtab_insert(c, &c->symbols, node->as.struct_decl.name, SYM_STRUCT, t, node);
+            }
+            break;
+
+        case AST_ENUM_DECL:
+            if (node->as.enum_decl.name) {
+                Type *t = type_new(TYPE_ENUM);
+                t->name = node->as.enum_decl.name;
+                symtab_insert(c, &c->symbols, node->as.enum_decl.name, SYM_ENUM, t, node);
+
+                for (int i = 0; i < node->as.enum_decl.variant_count; i++) {
                     node->type = callee_t->return_type;
             else
                 node->type = type_new(TYPE_INT);
