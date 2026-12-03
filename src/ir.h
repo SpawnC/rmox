@@ -4,6 +4,7 @@
 
 #include "compiler.h"
 
+
 typedef enum {
     IR_NOP = 0,
     IR_LABEL,
@@ -14,6 +15,8 @@ typedef enum {
     IR_MUL,
     IR_DIV,
     IR_MOD,
+    IR_SHL,
+    IR_SHR,
     IR_NEG,
     IR_NOT,
     IR_CMPEQ,
@@ -24,10 +27,10 @@ typedef enum {
     IR_CMPGE,
     IR_AND,
     IR_OR,
-    IR_LOAD,       
-    IR_STORE,       
+    IR_LOAD,
+    IR_STORE,
     IR_LEA_STR,
-    IR_LEA_LOCAL,   
+    IR_LEA_LOCAL,
     IR_JMP,
     IR_JZ,
     IR_JNZ,
@@ -40,11 +43,11 @@ typedef enum {
 
 typedef struct {
     IrOp     op;
-    int      dst; 
-    int      a;     
-    int      b;     
-    int64_t  imm;  
-    char    *name; 
+    int      dst;
+    int      a;
+    int      b;
+    int64_t  imm;
+    char    *name;
 } IrInst;
 
 typedef struct {
@@ -75,4 +78,4 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path);
 bool ir_compile(Compiler *c, AstNode *program, const char *out_path);
 void ir_module_free(IrModule *mod);
 
-#endif 
+#endif
