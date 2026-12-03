@@ -1,6 +1,3 @@
-// rMox — стабильный эталонный пример
-// Должен компилироваться чисто и генерировать рабочий asm
-
 func main() {
     print("Hello, rMox!\n");
     print("Hardware performance with the soul of a script.\n");
