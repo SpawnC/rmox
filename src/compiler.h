@@ -1,4 +1,4 @@
-//complier.h
+//compiler.h
 #ifndef RMOX_COMPILER_H
 #define RMOX_COMPILER_H
 #include <stdio.h>
@@ -8,13 +8,13 @@
 #include <stdbool.h>
 #include <ctype.h>
 #include <stdarg.h>
-
 #define RMOX_VERSION_MAJOR 1
-#define RMOX_VERSION_MINOR 0
-#define RMOX_VERSION_STRING "1.0"
+#define RMOX_VERSION_MINOR 3
+#define RMOX_VERSION_STRING "1.3"
 
-//tokens
+
 typedef enum {
+
     TOK_EOF = 0,
     TOK_ERROR,
     TOK_IDENT,
@@ -22,6 +22,8 @@ typedef enum {
     TOK_FLOAT_LIT,
     TOK_STRING_LIT,
     TOK_CHAR_LIT,
+
+
     TOK_VAR,
     TOK_EDIT,
     TOK_CONST,
@@ -77,10 +79,12 @@ typedef enum {
     TOK_TRUE,
     TOK_FALSE,
     TOK_AUTO,
-    TOK_IN,         
+    TOK_IN,
     TOK_SWITCH,
     TOK_CASE,
     TOK_DEFAULT,
+
+
     TOK_INT,
     TOK_DOUBLE,
     TOK_FLOAT,
@@ -88,89 +92,95 @@ typedef enum {
     TOK_BOOL,
     TOK_VOID,
     TOK_STRING,
-    TOK_LPAREN,      
-    TOK_RPAREN,      
-    TOK_LBRACE,      
-    TOK_RBRACE,      
-    TOK_LBRACKET,    
-    TOK_RBRACKET,    
-    TOK_SEMI,        
-    TOK_COMMA,       
-    TOK_COLON,       
-    TOK_DOT,        
-    TOK_ARROW,       
-    TOK_CARET,       
-    TOK_AMP,         
-    TOK_PIPE,        
-    TOK_CARET_BIT,   
-    TOK_TILDE,       
-    TOK_BANG,        
-    TOK_BANG_BANG,   
-    TOK_QUESTION,    
 
-    TOK_PLUS,        
-    TOK_MINUS,       
-    TOK_STAR,        
-    TOK_SLASH,       
-    TOK_PERCENT,     
 
-    TOK_EQ,        
-    TOK_EQEQ,        
-    TOK_NEQ,         
-    TOK_LT,          
-    TOK_GT,          
-    TOK_LTE,         
-    TOK_GTE,         
+    TOK_LPAREN,
+    TOK_RPAREN,
+    TOK_LBRACE,
+    TOK_RBRACE,
+    TOK_LBRACKET,
+    TOK_RBRACKET,
+    TOK_SEMI,
+    TOK_COMMA,
+    TOK_COLON,
+    TOK_DOT,
+    TOK_ARROW,
+    TOK_CARET,
+    TOK_AMP,
+    TOK_PIPE,
+    TOK_CARET_BIT,
+    TOK_TILDE,
+    TOK_BANG,
+    TOK_BANG_BANG,
+    TOK_QUESTION,
 
-    TOK_PLUS_EQ,     
-    TOK_MINUS_EQ,   
-    TOK_STAR_EQ,     
-    TOK_SLASH_EQ,   
-    TOK_PERCENT_EQ,  
-    TOK_AMP_EQ,      
-    TOK_PIPE_EQ,     
-    TOK_CARET_EQ,    
-    TOK_LSHIFT_EQ,   
-    TOK_RSHIFT_EQ,  
+    TOK_PLUS,
+    TOK_MINUS,
+    TOK_STAR,
+    TOK_SLASH,
+    TOK_PERCENT,
 
-    TOK_LSHIFT,      
-    TOK_RSHIFT,      
-    TOK_INC,         
-    TOK_DEC,         
+    TOK_EQ,
+    TOK_EQEQ,
+    TOK_NEQ,
+    TOK_LT,
+    TOK_GT,
+    TOK_LTE,
+    TOK_GTE,
 
-    TOK_HASH,       
-    TOK_AT,          
+    TOK_PLUS_EQ,
+    TOK_MINUS_EQ,
+    TOK_STAR_EQ,
+    TOK_SLASH_EQ,
+    TOK_PERCENT_EQ,
+    TOK_AMP_EQ,
+    TOK_PIPE_EQ,
+    TOK_CARET_EQ,
+    TOK_LSHIFT_EQ,
+    TOK_RSHIFT_EQ,
+
+    TOK_LSHIFT,
+    TOK_RSHIFT,
+    TOK_INC,
+    TOK_DEC,
+
+    TOK_HASH,
+    TOK_AT,
 } TokenType;
 
 typedef struct {
     TokenType type;
-    const char *start;   
+    const char *start;
     int length;
     int line;
     int col;
+
+
     union {
         int64_t int_val;
         double  float_val;
         char    char_val;
+
     } as;
 } Token;
 
+
 typedef enum {
     TYPE_VOID,
-    TYPE_INT,        
+    TYPE_INT,
     TYPE_DOUBLE,
     TYPE_FLOAT,
     TYPE_CHAR,
     TYPE_BOOL,
     TYPE_STRING,
-    TYPE_PTR,        
-    TYPE_ARRAY,      
+    TYPE_PTR,
+    TYPE_ARRAY,
     TYPE_STRUCT,
     TYPE_ENUM,
-    TYPE_DICT,      
+    TYPE_DICT,
     TYPE_FUNC,
-    TYPE_AUTO,      
-    TYPE_ERROR,      
+    TYPE_AUTO,
+    TYPE_ERROR,
 } TypeKind;
 
 typedef struct Type Type;
@@ -179,15 +189,19 @@ typedef struct EnumVariant EnumVariant;
 
 struct Type {
     TypeKind kind;
-    Type *base;        
-    int array_size;      
-    Type *key_type;     
-    Type *val_type;      
+    Type *base;
+    int array_size;
+    Type *key_type;
+    Type *val_type;
+
+
     const char *name;
     StructField *fields;
     EnumVariant *variants;
     int field_count;
     int variant_count;
+
+
     Type **param_types;
     int param_count;
     Type *return_type;
@@ -204,7 +218,9 @@ struct EnumVariant {
     int32_t value;
 };
 
+
 typedef enum {
+
     AST_INT_LIT,
     AST_FLOAT_LIT,
     AST_STRING_LIT,
@@ -217,14 +233,16 @@ typedef enum {
     AST_CALL,
     AST_INDEX,
     AST_MEMBER,
-    AST_DEREF,           
-    AST_ADDR,            
+    AST_DEREF,
+    AST_ADDR,
     AST_CAST,
     AST_SIZEOF,
     AST_TYPEOF,
     AST_ARRAY_LIT,
     AST_STRUCT_LIT,
     AST_DICT_LIT,
+
+
     AST_EXPR_STMT,
     AST_VAR_DECL,
     AST_CONST_DECL,
@@ -244,13 +262,21 @@ typedef enum {
     AST_LABEL,
     AST_DEFER,
     AST_ASM,
+
+
     AST_THROW,
     AST_OR_HANDLER,
+
+
     AST_YIELD,
     AST_SPAWN,
     AST_AWAIT,
+
+
     AST_UNSAFE_BLOCK,
     AST_CAPABILITY_USE,
+
+
     AST_FUNC_DECL,
     AST_STRUCT_DECL,
     AST_ENUM_DECL,
@@ -266,66 +292,87 @@ struct AstNode {
     AstKind kind;
     int line;
     int col;
-    Type *type;         
+    Type *type;
 
     union {
+
         int64_t int_val;
         double  float_val;
         char    char_val;
         bool    bool_val;
-        char   *str_val;     
+        char   *str_val;
+
+
         char   *name;
+
+
         struct {
             TokenType op;
             AstNode *left;
-            AstNode *right;  
+            AstNode *right;
         } binary;
+
+
         struct {
             AstNode *callee;
             AstNode **args;
             int arg_count;
         } call;
 
+
         struct {
             AstNode *object;
-            AstNode *index; 
+            AstNode *index;
             char *member;
             int field_offset;
-            int field_index;  
+            int field_index;
         } access;
+
 
         struct {
             char *name;
-            Type *decl_type; 
+            Type *decl_type;
             AstNode *init;
             bool is_const;
             bool is_static;
-            bool is_edit;    
+            bool is_edit;
         } var_decl;
+
+
         struct {
             AstNode *target;
             AstNode *value;
-            TokenType op;    
+            TokenType op;
         } assign;
+
+
         struct {
             AstNode **stmts;
             int stmt_count;
         } block;
+
+
         struct {
             AstNode *cond;
             AstNode *then_body;
             AstNode *else_body;
         } if_stmt;
+
+
         struct {
             AstNode *cond;
             AstNode *body;
         } while_stmt;
+
+
         struct {
             AstNode *init;
             AstNode *cond;
             AstNode *step;
             AstNode *body;
         } for_stmt;
+
+
         struct {
             char *var_name;
             Type *var_type;
@@ -333,24 +380,35 @@ struct AstNode {
             AstNode *body;
         } for_in;
 
+
         struct {
             AstNode *cond;
-            AstNode **cases;     
+            AstNode **cases;
             int case_count;
             AstNode *default_body;
         } switch_stmt;
+
 
         struct {
             AstNode *value;
             AstNode *body;
         } case_stmt;
+
+
         AstNode *ret_expr;
+
+
         char *label_name;
+
+
         AstNode *defer_stmt;
+
+
         struct {
-            char *code;         
-            bool is_block;       
+            char *code;
+            bool is_block;
         } asm_stmt;
+
 
         struct {
             char *name;
@@ -359,11 +417,12 @@ struct AstNode {
             Type **param_types;
             int param_count;
             AstNode *body;
-            bool is_gen;     
+            bool is_gen;
             bool is_async;
             bool is_export;
-            int  tier;      
+            int  tier;
         } func;
+
 
         struct {
             char *name;
@@ -371,15 +430,18 @@ struct AstNode {
             int field_count;
         } struct_decl;
 
+
         struct {
             char *name;
             EnumVariant *variants;
             int variant_count;
         } enum_decl;
 
+
         char *import_path;
     } as;
 };
+
 
 typedef enum {
     SYM_VAR,
@@ -395,11 +457,11 @@ typedef struct Symbol {
     SymbolKind kind;
     char *name;
     Type *type;
-    AstNode *node;       
+    AstNode *node;
     int scope_depth;
     bool is_exported;
-    bool is_used;        
-    struct Symbol *next; 
+    bool is_used;
+    struct Symbol *next;
 } Symbol;
 
 #define SYMBOL_TABLE_SIZE 256
@@ -409,7 +471,7 @@ typedef struct {
     int depth;
 } SymbolTable;
 
-//bump allocator
+
 #define RMOX_ARENA_BLOCK (256 * 1024)
 
 typedef struct {
@@ -421,54 +483,75 @@ typedef struct {
 void  arena_init(Arena *a);
 void *arena_alloc(Arena *a, size_t size);
 char *arena_strndup(Arena *a, const char *s, size_t n);
-void  arena_reset(Arena *a);   
+void  arena_reset(Arena *a);
+
+
 typedef struct {
+
     const char *filename;
     const char *source;
     size_t source_len;
+
+
     const char *current;
     const char *start;
     int line;
     int col;
     Token current_token;
     Token previous_token;
+
+
     AstNode *ast_root;
     int error_count;
+
+
     SymbolTable symbols;
     Type *current_func_return;
     bool had_error;
-    int unsafe_depth;       
-    int current_tier;       
-    unsigned capabilities;  
+    int unsafe_depth;
+    int current_tier;
+    unsigned capabilities;
+
+
     Arena ast_arena;
+
+
     FILE *out;
 } Compiler;
+
+
 void        lexer_init(Compiler *c, const char *filename, const char *source);
 Token       lexer_next(Compiler *c);
 const char *token_type_name(TokenType t);
+
+
 AstNode    *parse_program(Compiler *c);
-void        free_ast(AstNode *node);         
-void        compiler_free_ast(Compiler *c);   
+void        free_ast(AstNode *node);
+void        compiler_free_ast(Compiler *c);
+
+
 bool        check_names(Compiler *c, AstNode *program);
+
+
 bool        semantic_analyze(Compiler *c, AstNode *program);
 Type       *type_new(TypeKind kind);
 bool        type_equal(Type *a, Type *b);
 const char *type_name(Type *t);
+
+
 bool        ir_compile(Compiler *c, AstNode *program, const char *out_path);
+
+
 void error_at(Compiler *c, Token *tok, const char *fmt, ...);
 void error_at_node(Compiler *c, AstNode *node, const char *fmt, ...);
 void diag_error(Compiler *c, AstNode *node, const char *code, const char *fmt, ...);
 void diag_warn(Compiler *c, AstNode *node, const char *code, const char *fmt, ...);
 void diag_moral(Compiler *c, AstNode *node, const char *code, const char *msg);
+
+
 char *strndup_own(const char *s, size_t n);
 void *xmalloc(size_t size);
 void *xrealloc(void *ptr, size_t size);
-//Diagnostic codes:
-//r1  syntax / import
-//r2  undefined name / missing field
-//r3  type mismatch
-//r4  redefinition
-//r5  moral  (goto; C-style NULL is rejected)
-//r6  capability / unsafe / tier2
-//r7  internal
-#endif 
+
+
+#endif
