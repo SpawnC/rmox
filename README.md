@@ -23,12 +23,11 @@ The compiler is written in C11 and translates `.rmx` source files into native EL
 - Inline NASM assembly
 - Built-in standard library
 - Runtime error handling
-
+- Len for arrays
+- Shift operators `<<`, `>>`
+- Peephole
+- Constant folding 
 ## In development
-
-**1.3**
-- Shift operators in IR (`<<`, `>>`)
-- `len` for fixed arrays
 
 **1.4**
 - Clearer compiler diagnostics
