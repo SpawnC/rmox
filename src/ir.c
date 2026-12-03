@@ -1,4 +1,4 @@
-//* ir.c
+//ir.c
 #include "ir.h"
 #include <stdarg.h>
 
