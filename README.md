@@ -1,390 +1,336 @@
 # rMox
 
-**rMox** is a statically typed systems programming language targeting Linux x86-64.
+**rMox** is a statically typed systems language for Linux x86-64.
 
-It is designed for low-level programming with explicit types, structured syntax, and native code generation.
+The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
-The compiler is written in C11 and translates `.rmx` source files into native ELF executables using NASM and GNU `ld`.
+Current release: **1.4**
 
 ## Features
 
-- Static type system
-- Native x86-64 code generation
-- Functions and recursion
-- Structures and enumerations
-- Typed pointers
-- Fixed-size arrays with runtime bounds checking
-- Conditional statements and loops
-- Switch statements
-- Deferred execution with `defer`
-- Generators with `yield`
-- Asynchronous tasks with `spawn` and `await`
+- Static types (no C-style `NULL`; future null is `zero`)
+- Native x86-64 code generation (System V AMD64)
+- Functions, recursion, structs, enums
+- Typed pointers `ptr[T]` and fixed arrays `array T [N]`
+- `if` / `elif` / `else`, `while`, C-style `for`, `for … in`
+- `switch` with multi-case arms
+- `defer`, generators (`yield`), async (`spawn` / `await`)
 - Modules and imports
-- Inline NASM assembly
-- Built-in standard library
-- Runtime error handling
-- Len for arrays
-- Shift operators `<<`, `>>`
-- Peephole
-- Constant folding
-- for .. in
+- Inline NASM
+- Built-in stdlib (`print`, `print_int`, `len`, …)
+- Constant folding and peephole opts
+- Shift operators `<<` `>>`
+- Compile-time `len` for fixed arrays
 
 ## In development
 
-**1.5**
-- `float` type
-- `print_float`
+| Version | Planned |
+|---------|---------|
+| **1.5** | `float`, `print_float` |
+| **1.6** | function pointers, human-readable `any` / `voidptr` |
+| **1.7** | split `ir.c` into `src/ir/` |
 
-**1.6** 
-- function pointers
-- human-readable `any`/`voidptr`
-
-**1.7**
-- split ir.c into parts
-  
 ## Requirements
 
 - Linux x86-64
-- C compiler with C11 support
+- C11 compiler (`gcc` or `clang`)
 - GNU Make
 - NASM
 - GNU binutils (`ld`)
 
 ## Building
 
-Clone the repository:
-
-```
+```bash
 git clone https://github.com/SpawnC/rmox.git
 cd rmox
-```
-
-Build the compiler:
-
-```
 make
 ```
 
-Alternatively, use the build script:
+Or:
 
-```
+```bash
 ./build.sh
 ```
 
-## Getting Started
+This produces the `rmoxc` binary.
 
-Create a file named `hello.rmx`:
+## Getting started
 
-```
+`hello.rmx`:
+
+```rmox
 func main() -> int {
-    print("Hello, World!");
+    print("Hello, World!\n");
     return 0;
 }
 ```
 
-Compile it:
+Compile and run:
 
-```
-./rmoxc hello.rmx
-```
-
-Run the resulting executable:
-
-```
+```bash
+./rmoxc hello.rmx          # writes a.out (or similar)
 ./a.out
+
+./rmoxc hello.rmx -run     # compile, link, and execute
+./rmoxc hello.rmx -S -o hello.asm   # emit NASM only
 ```
 
-Every executable program must contain a `main` function returning an integer exit code.
+Every program needs a `main` that returns an `int` exit code.
 
-# Language Overview
+## Language overview
 
-## Variables and Types
+### Types and variables
 
-rMox is statically typed. Variables require an explicit type and initialization.
+Types are explicit. Variables are declared with `var` and initialized.
 
-```
+```rmox
 var int age = 18;
 var bool enabled = true;
 var char letter = 'A';
 var string message = "Hello";
 ```
 
-Built-in types:
+| Type | Meaning |
+|------|---------|
+| `int` | signed 64-bit integer |
+| `bool` | `true` / `false` |
+| `char` | one byte |
+| `string` | pointer to zero-terminated bytes |
+| `void` | return type only |
+| `ptr[T]` | pointer to `T` |
+| `array T [N]` | fixed array of `N` elements |
 
-- `int` — signed 64-bit integer.
-- `bool` — boolean value.
-- `char` — 1-byte character.
-- `string` — pointer to a null-terminated byte string.
-- `void` — represents the absence of a value.
-- `ptr[T]` — typed pointer to `T`.
-- `array T [N]` — fixed-size array containing `N` elements.
+Structs and enums are user-defined. C-style `NULL` / `null` is rejected with a moral error. A proper null pointer will arrive later as the keyword `zero`.
 
-Custom types can also be defined using structures and enumerations.
+### Operators
 
-There are no built-in nullable types or `NULL` value.
-
-## Operators
-
-Arithmetic operators:
-
-```
+```text
 +  -  *  /  %
-```
-
-Comparison operators:
-
-```
 ==  !=  <  >  <=  >=
-```
-
-Logical operators:
-
-```
 &&  ||  !
+&  |  ^  ~  <<  >>
++=  -=  *=  /=  %=  <<=  >>=
 ```
 
-Compound assignment operators are also supported.
+`&&` and `||` short-circuit. Division or remainder by zero traps at runtime.
 
-Division and remainder by zero cause runtime traps.
+### Control flow
 
-## Functions
-
-Functions are declared using the `func` keyword.
-
-```
-func add(int a, int b) -> int {
-    return a + b;
-}
-
-func main() -> int {
-    var int result = add(10, 20);
-    print_int(result);
-    return 0;
-}
-```
-
-Functions support recursion, typed parameters, and return values.
-
-## Control Flow
-
-### Conditional Statements
-
-Use `if`, `elif`, and `else` to control program execution.
-
-```
+```rmox
 if (x > 10) {
-    print("Greater than 10");
+    print("greater\n");
 } elif (x == 10) {
-    print("Equal to 10");
+    print("equal\n");
 } else {
-    print("Less than 10");
+    print("less\n");
 }
-```
-
-### Loops
-
-rMox supports `while` and `for` loops.
-
-```
-var int i = 0;
 
 while (i < 5) {
     print_int(i);
     i = i + 1;
 }
-```
 
-```
 for (var int i = 0; i < 10; i = i + 1) {
     print_int(i);
 }
 ```
 
-### Switch
+**for-in** over a fixed array (elements) or an integer range `0 .. n-1`:
 
-The language also supports `switch` statements for multi-branch control flow.
+```rmox
+var array int [4] a = {10, 20, 30, 40};
+for (var int x in a) {
+    print_int(x);
+}
 
-`break` and `continue` are available for loop control.
-
-## Structures
-
-Structures group multiple fields into a single type.
-
+for (var int i in 3) {
+    print_int(i);   // 0 1 2
+}
 ```
+
+```rmox
+switch (x) {
+    case 1:
+        print("one\n");
+    case 2, 3:
+        print("two or three\n");
+    default:
+        print("other\n");
+}
+```
+
+`break`, `continue`, and `return` work as usual.
+
+### Functions
+
+```rmox
+func int add(int a, int b) {
+    return a + b;
+}
+
+func main() -> int {
+    print_int(add(2, 3));
+    return 0;
+}
+```
+
+Return type may be written before the name or with `->`.
+
+### Arrays and `len`
+
+```rmox
+var array int [5] a = {10, 20, 30, 40, 50};
+print_int(a[0]);
+print_int(len(a));   // 5, folded at compile time
+```
+
+Out-of-bounds access traps at runtime.
+
+### Pointers
+
+```rmox
+var int x = 42;
+var ptr[int] p = &x;
+print_int(p^);
+p^ = 99;
+```
+
+### Structs and enums
+
+```rmox
 struct Point {
     int x;
     int y;
 }
-```
 
-Structures can be passed to functions and returned by value.
-
-Small structures may use `rax` and `rdx` for return values.
-
-## Enumerations
-
-Enumerations define named constant values.
-
-```
-enum Direction {
-    NORTH,
-    SOUTH,
-    EAST,
-    WEST
+enum Color {
+    Red,
+    Green = 10,
+    Blue
 }
 ```
 
-## Pointers
+Structs are passed and returned by value.
 
-rMox supports explicitly typed pointers.
+### defer
 
-The address-of operator `&` obtains a variable's address.
-
-```
-var ptr[int] p = &x;
-```
-
-The `^` operator dereferences a pointer.
-
-```
-var int value = p^;
+```rmox
+{
+    defer print("after\n");
+    print("before\n");
+}
 ```
 
-Pointers are explicitly typed. There is no `void*` or function pointer support.
+Defers run when the enclosing block exits (including via `return`), in reverse order.
 
-Pointer validity and memory lifetimes are the programmer's responsibility.
+### Generators and async
 
-## Arrays
+```rmox
+gen func int seq() {
+    yield 1;
+    yield 2;
+    return 0;
+}
 
-rMox supports fixed-size arrays whose lengths are determined at compile time.
+async func int work(int n) {
+    return n * 2;
+}
 
+func main() -> int {
+    print_int(seq());
+    var int t = spawn work(21);
+    print_int(await t);
+    return 0;
+}
 ```
-var array int [5] numbers;
+
+Up to 16 concurrent tasks (`fork` + `pipe`).
+
+### Modules
+
+```rmox
+import "lib/util.rmx";
+
+export func int helper(int x) {
+    return x + 1;
+}
 ```
-
-Array accesses are checked at runtime. Accessing an element outside the array bounds causes a runtime trap.
-
-## Deferred Execution
-
-The `defer` statement schedules code to execute when the current block exits.
-
-Multiple deferred operations execute in reverse order of declaration (LIFO).
-
-Deferred operations also execute when leaving a block through `return`.
-
-## Generators
-
-Generators allow functions to suspend execution using `yield` and resume later.
-
-Execution continues from the point where the previous yield occurred.
-
-## Asynchronous Tasks
-
-Asynchronous functions are declared with `async`.
-
-Use `spawn` to start a task and `await` to wait for a task to complete.
-
-The runtime supports up to 16 concurrent tasks and uses `fork` and `pipe` for task execution and communication.
-
-## Inline Assembly
-
-rMox allows embedding NASM assembly directly into source code.
-
-This provides access to low-level processor instructions when ordinary language constructs are insufficient.
-
-The compiler does not fully analyze register clobbers in inline assembly.
-
-## Modules and Imports
-
-The language supports modules, imports, and exported declarations.
 
 Circular imports are not supported.
 
-## Standard Library
+### Inline assembly
 
-rMox includes built-in functions for common operations.
+```rmox
+asm {
+    "nop"
+}
+```
 
-### Input and Output
+NASM syntax. Register clobbers are not fully analyzed.
 
-- `print` — prints a string.
-- `print_int` — prints an integer.
-- `print_char` — prints a character.
-- `input` — reads input.
-- `input_int` — reads an integer.
+## Standard library
 
-### Numeric Functions
+| Category | Functions |
+|----------|-----------|
+| I/O | `print`, `print_int`, `print_char`, `input`, `input_int` |
+| Numbers | `abs`, `min`, `max`, `rand`, `len` |
+| Strings | `strlen`, `strcmp`, `strcpy`, `strcat`, `strbuf` |
 
-- `abs` — absolute value.
-- `min` — minimum of two values.
-- `max` — maximum of two values.
-- `rand` — random number generation.
+No import is required for these.
 
-### String Functions
+## Runtime and diagnostics
 
-- `strlen` — returns string length.
-- `strcmp` — compares strings.
-- `strcpy` — copies a string.
-- `strcat` — concatenates strings.
-- `strbuf` — provides string buffer functionality.
+Runtime traps:
 
-## Runtime and Diagnostics
+- division / remainder by zero
+- array index out of bounds
 
-The runtime detects several common errors:
+Compiler diagnostics use codes `r1`–`r9` plus a source caret. Example:
 
-- Division by zero.
-- Remainder by zero.
-- Array index out of bounds.
+```text
+file.rmx:4:5: error (r3): type mismatch in assignment: cannot assign 'string' to 'int'
+```
 
-The compiler provides diagnostic codes `r1` through `r9` to identify compilation and semantic errors.
+`NULL` / `null` is rejected with a moral error. The planned readable null is the keyword `zero`.
 
-## Compiler Architecture
+## Compiler architecture
 
-The compilation pipeline consists of the following stages:
-
-1. Lexical analysis.
-2. Parsing.
-3. Import processing.
-4. Type checking.
-5. Semantic analysis.
-6. Intermediate representation (IR).
-7. NASM code generation.
-8. Assembly using NASM.
-9. Linking using GNU `ld`.
-
-Generated executables use the System V AMD64 calling convention and the Linux ELF format.
+1. Lexical analysis  
+2. Parsing  
+3. Import processing  
+4. Checking  
+5. Semantic analysis  
+6. IR  
+7. NASM emission  
+8. `nasm -f elf64`  
+9. `ld`
 
 ## Limitations
 
-The current version has several limitations:
+- Linux x86-64 only
+- No garbage collector (planned later)
+- No ownership / borrow checker
+- No circular imports
+- Async is a simple task model, not a full scheduler
 
-- Linux x86-64 is the only supported target.
-- No garbage collector. `in future`
-- No ownership or borrow checker.
-- No nullable types. `in future`
-- No circular imports. `in future`
+## Project structure
 
-## Project Structure
-
-```
+```text
 rmox/
-├── src/
-│   └── runtime/
-├── examples/
+├── src/           # compiler sources
+│   └── runtime/   # runtime support
+├── examples/      # sample programs
 ├── Makefile
 ├── build.sh
-└── LanguageGuide.md
+├── LanguageGuide.md
+└── README.md
 ```
-
-The project also includes the compiler implementation and supporting source files.
 
 ## Documentation
 
-WikiBooks:https://ru.wikibooks.org/wiki/RMox
-
-For a more detailed explanation of the language syntax, semantics, and compiler options, see [LanguageGuide.md](LanguageGuide.md).
+- [LanguageGuide.md](LanguageGuide.md) — syntax and semantics
+- [WikiBooks (RU)](https://ru.wikibooks.org/wiki/RMox)
 
 ## License
 
-rMox is released under the MIT License.
-
-See [LICENSE](LICENSE) for details
+MIT. See [LICENSE](LICENSE).
