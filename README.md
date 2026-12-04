@@ -42,7 +42,6 @@ Current release: **1.4**
 
 ```bash
 git clone https://github.com/SpawnC/rmox.git
-cd rmox
 make
 ```
 
