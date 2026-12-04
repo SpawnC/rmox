@@ -1,23 +1,27 @@
-# rMox
+# rMox Language Guide
 
-A small statically typed systems language. Source files use `.rmx`. Target: Linux x86-64.
+Statically typed systems language for Linux x86-64. Source files use `.rmx`.
+
+Compiler version: **1.4**
 
 ---
 
 ## Types
 
 ```rmox
-int       // 64-bit integer
+int       // 64-bit signed integer
 bool      // true / false
-char      // single byte
+char      // one byte
 string    // pointer to zero-terminated bytes
-void      // return type only
+void      // only as a return type
 
 ptr[T]           // pointer to T
-array T [N]      // array of N elements of type T
+array T [N]      // fixed array of N elements of type T
 ```
 
-There is no `NULL`. Writing `null` / `NULL` is rejected.
+No `NULL`. Writing `null` or `NULL` is a moral error and is rejected.
+
+Structs and enums are user-defined types (see below).
 
 ---
 
@@ -35,28 +39,53 @@ x -= 1;
 x *= 2;
 x /= 2;
 x %= 3;
+x <<= 1;
+x >>= 1;
 ```
 
-Scope is block-structured (`{ }`).
+Names live in block scopes `{ }`.
 
 ---
 
 ## Operators
 
+Arithmetic:
+
 ```rmox
 +  -  *  /  %
+```
+
+Comparison:
+
+```rmox
 ==  !=  <  <=  >  >=
+```
+
+Logical:
+
+```rmox
 &&  ||  !
+```
+
+Bitwise:
+
+```rmox
 &  |  ^  ~  <<  >>
--x  !b  ~n
+```
+
+Other:
+
+```rmox
+-x      // negate
+!b      // logical not
+~n      // bitwise not
 &x      // address of
 p^      // dereference
 a[i]    // index
-p.x     // field
-sizeof(T)
+p.x     // field access
 ```
 
-`&&` and `||` short-circuit. Division by zero is a runtime trap.
+`&&` and `||` short-circuit. Division or remainder by zero traps at runtime.
 
 ---
 
@@ -75,11 +104,38 @@ while (n > 0) {
     n = n - 1;
 }
 
-for (var int i = 0; i < 10; i++) {
+for (var int i = 0; i < 10; i = i + 1) {
     print_int(i);
     print("\n");
 }
+```
 
+### for-in
+
+Over a fixed array — iterates elements:
+
+```rmox
+var array int [4] a = {10, 20, 30, 40};
+for (var int x in a) {
+    print_int(x);
+    print(" ");
+}
+// 10 20 30 40
+```
+
+Over an integer — counts `0 .. n-1`:
+
+```rmox
+for (var int i in 3) {
+    print_int(i);
+    print(" ");
+}
+// 0 1 2
+```
+
+### switch
+
+```rmox
 switch (x) {
     case 1:
         print("one\n");
@@ -88,12 +144,9 @@ switch (x) {
     default:
         print("other\n");
 }
-
-break;
-continue;
-return;
-return expr;
 ```
+
+`break`, `continue`, and `return` / `return expr` work as usual.
 
 ---
 
@@ -110,16 +163,17 @@ func main() {
 }
 ```
 
-Return type before the name or after an arrow:
+Return type may also use an arrow:
 
 ```rmox
-func int foo() { return 1; }
-func foo() -> int { return 1; }
+func foo() -> int {
+    return 1;
+}
 ```
 
-Arguments and results are passed by value. Recursion is allowed.
+Values are passed and returned by value. Recursion is allowed.
 
-Every program must define `main`. The value returned from `main` is the process exit code.
+Every program needs `main`. Its return value is the process exit code.
 
 ---
 
@@ -131,16 +185,10 @@ struct Point {
     int y;
 }
 
-func make_pt(int a, int b) -> Point {
-    var Point p = {a, b};
-    return p;
-}
-
 func main() {
     var Point p = {3, 7};
     print_int(p.x);
     p.y += 1;
-    var Point q = make_pt(10, 20);
     return 0;
 }
 ```
@@ -170,11 +218,13 @@ print_int(Green);
 var array int [5] a = {10, 20, 30, 40, 50};
 print_int(a[0]);
 a[1] = 99;
-var int i = 3;
-print_int(a[i]);
+
+print_int(len(a));   // 5 — compile-time constant
 ```
 
-Length is fixed at compile time. Out-of-bounds access is a trap.
+Length is fixed at compile time. `len(a)` is only for fixed arrays and folds to a constant.
+
+Out-of-bounds access traps at runtime.
 
 ---
 
@@ -184,8 +234,10 @@ Length is fixed at compile time. Out-of-bounds access is a trap.
 var int x = 42;
 var ptr[int] p = &x;
 print_int(p^);   // 42
-p^ = 99;         // x == 99
+p^ = 99;         // x becomes 99
 ```
+
+There is no `void*`. Pointer validity is the programmer's responsibility.
 
 ---
 
@@ -197,9 +249,9 @@ print(s);
 print_int(strlen(s));
 ```
 
-Built-ins: `strlen`, `strcmp`, `strcpy`, `strcat`, `strbuf`.
-
 A string is a pointer to bytes, not a managed container.
+
+Built-ins: `strlen`, `strcmp`, `strcpy`, `strcat`, `strbuf`.
 
 ---
 
@@ -228,7 +280,7 @@ before return
 outer
 ```
 
-`defer` runs when the enclosing block exits (including `return`). Multiple defers in one block run in reverse order.
+`defer` runs when the enclosing block exits, including via `return`. Several defers in one block run in reverse order (LIFO).
 
 ---
 
@@ -250,7 +302,7 @@ func main() {
 }
 ```
 
-Each call resumes after the last `yield`.
+Each call resumes after the previous `yield`.
 
 ---
 
@@ -264,20 +316,17 @@ async func int work(int n) {
 func main() {
     var int t = spawn work(21);
     print_int(await t);   // 42
-
-    var int a = spawn work(3);
-    var int b = spawn work(4);
-    print_int(await a);   // 6
-    print_int(await b);   // 8
     return 0;
 }
 ```
 
-`spawn` returns a handle (`int`). `await` waits and yields the integer result. Up to 16 concurrent tasks.
+`spawn` returns a handle (`int`). `await` waits and returns the integer result. Up to 16 concurrent tasks.
 
 ---
 
 ## Standard library
+
+No import required for these:
 
 ```rmox
 print(s)
@@ -285,6 +334,8 @@ print_int(n)
 print_char(c)
 input()
 input_int()
+
+len(a)          // fixed arrays only
 
 abs(x)
 min(a, b)
@@ -298,8 +349,6 @@ strcat(dst, src)
 strbuf()
 ```
 
-No import required.
-
 ---
 
 ## Modules
@@ -311,6 +360,8 @@ export func int helper(int x) {
     return x + 1;
 }
 ```
+
+Circular imports are not supported.
 
 ---
 
@@ -331,13 +382,23 @@ asm {
 }
 ```
 
+NASM syntax. Register clobbers are not fully analyzed by the compiler.
+
 ---
 
 ## Errors
 
-The compiler reports code `rN` and points at the source with a caret.
+The compiler prints a code `rN`, a message, and a caret under the source.
 
-Any `NULL` / `null` is a moral error:
+Examples of codes:
+
+- `r2` — undefined name
+- `r3` — type / arity mismatch
+- `r5` — moral error (for example `NULL`)
+- `r6` — tier / unsafe rule
+- `r7` — unused variable (warning)
+
+Any form of `NULL` / `null` is rejected:
 
 > What kind of nonsense is that? It's not 1972 anymore
 
@@ -356,7 +417,21 @@ func int fib(int n) {
 }
 
 func main() {
-    for (var int i = 0; i < 10; i++) {
+    var array int [5] xs = {1, 2, 3, 4, 5};
+
+    for (var int v in xs) {
+        print_int(v);
+        print(" ");
+    }
+    print("\n");
+
+    print_int(len(xs));
+    print("\n");
+
+    print_int(1 << 4);
+    print("\n");
+
+    for (var int i = 0; i < 8; i = i + 1) {
         print_int(fib(i));
         print("\n");
     }
