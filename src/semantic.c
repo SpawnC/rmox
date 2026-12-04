@@ -1,4 +1,4 @@
-//semantic.c
+//* semantic.c
 #include "compiler.h"
 
 
@@ -241,30 +241,6 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
         }
 
         case AST_CALL: {
-            /* builtin len(array): folded to a constant at compile time */
-            if (node->as.call.callee->kind == AST_IDENT &&
-                node->as.call.callee->as.name &&
-                strcmp(node->as.call.callee->as.name, "len") == 0 &&
-                !symtab_lookup(&c->symbols, "len")) {
-                if (node->as.call.arg_count != 1) {
-                    diag_error(c, node, "r3", "len expects 1 argument, got %d",
-                               node->as.call.arg_count);
-                    node->type = type_new(TYPE_ERROR);
-                    return node->type;
-                }
-                Type *at = analyze_expr(c, node->as.call.args[0]);
-                if (at && at->kind == TYPE_ARRAY && at->array_size > 0) {
-                    node->kind = AST_INT_LIT;
-                    node->as.int_val = at->array_size;
-                    node->type = type_new(TYPE_INT);
-                    return node->type;
-                }
-                if (at && at->kind != TYPE_ERROR)
-                    diag_error(c, node, "r3", "len expects an array, got %s",
-                               type_name(at));
-                node->type = type_new(TYPE_ERROR);
-                return node->type;
-            }
             Type *callee_t = analyze_expr(c, node->as.call.callee);
             for (int i = 0; i < node->as.call.arg_count; i++)
                 analyze_expr(c, node->as.call.args[i]);
@@ -321,7 +297,9 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             Type *tt = analyze_expr(c, node->as.assign.target);
             Type *vt = analyze_expr(c, node->as.assign.value);
             if (!type_equal(tt, vt) && tt->kind != TYPE_ERROR && vt->kind != TYPE_ERROR) {
-                diag_error(c, node, "r3", "type mismatch in assignment");
+                diag_error(c, node, "r3",
+                    "type mismatch in assignment: cannot assign '%s' to '%s'",
+                    type_name(vt), type_name(tt));
             }
             node->type = tt;
             return tt;
@@ -392,11 +370,12 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
 
 static void analyze_stmt(Compiler *c, AstNode *node) {
     if (!node) return;
+
     switch (node->kind) {
         case AST_VAR_DECL:
         case AST_CONST_DECL: {
             Type *ty = node->as.var_decl.decl_type;
-            //hi
+
             if (ty && ty->kind == TYPE_STRUCT && ty->name) {
                 Symbol *st = symtab_lookup(&c->symbols, ty->name);
                 if (st && st->type && st->type->kind == TYPE_STRUCT)
@@ -405,7 +384,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                 Symbol *st = symtab_lookup(&c->symbols, ty->name);
                 if (st && st->type) ty = st->type;
             } else if (ty && ty->name) {
-                // typedef alias
+
                 Symbol *st = symtab_lookup(&c->symbols, ty->name);
                 if (st && st->kind == SYM_TYPEDEF && st->type)
                     ty = st->type;
@@ -421,7 +400,9 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                     it->kind != TYPE_ERROR && !type_equal(ty, it)) {
                     if (ty->kind != TYPE_PTR && it->kind != TYPE_PTR &&
                         ty->kind != TYPE_STRUCT && it->kind != TYPE_STRUCT) {
-                        diag_error(c, node, "r3", "initializer type mismatch");
+                        diag_error(c, node, "r3",
+                            "initializer type mismatch: expected '%s', got '%s'",
+                            type_name(ty), type_name(it));
                     }
                 }
             }
@@ -462,6 +443,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             symtab_push(&c->symbols);
             for (int i = 0; i < node->as.block.stmt_count; i++)
                 analyze_stmt(c, node->as.block.stmts[i]);
+
             for (int bi = 0; bi < SYMBOL_TABLE_SIZE; bi++) {
                 for (Symbol *s = c->symbols.buckets[bi]; s; s = s->next) {
                     if (s->scope_depth != c->symbols.depth) continue;
@@ -495,14 +477,27 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             analyze_stmt(c, node->as.for_stmt.body);
             break;
 
-        case AST_FOR_IN:
-            analyze_expr(c, node->as.for_in.iterable);
+        case AST_FOR_IN: {
+            Type *it = analyze_expr(c, node->as.for_in.iterable);
+            Type *elem = type_new(TYPE_INT);
+            if (it && it->kind == TYPE_ARRAY && it->base)
+                elem = it->base;
+            else if (it && it->kind == TYPE_INT) {
+
+                elem = type_new(TYPE_INT);
+            } else if (it && it->kind != TYPE_ERROR && it->kind != TYPE_INT) {
+                diag_error(c, node, "r3",
+                    "for-in expects array or integer range, got '%s'",
+                    type_name(it));
+            }
             if (node->as.for_in.var_name) {
-                Type *ty = node->as.for_in.var_type ? node->as.for_in.var_type : type_new(TYPE_INT);
+                Type *ty = node->as.for_in.var_type ? node->as.for_in.var_type : elem;
+                node->as.for_in.var_type = ty;
                 symtab_insert(c, &c->symbols, node->as.for_in.var_name, SYM_VAR, ty, node);
             }
             analyze_stmt(c, node->as.for_in.body);
             break;
+        }
 
         case AST_SWITCH:
             if (node->as.switch_stmt.cond)
@@ -532,6 +527,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                         t->fields[i].name = src->name;
                         t->fields[i].type = src->type ? src->type : type_new(TYPE_INT);
                         t->fields[i].offset = offset;
+
                         offset += 8;
                         src->offset = t->fields[i].offset;
                     }
@@ -545,6 +541,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                 Type *t = type_new(TYPE_ENUM);
                 t->name = node->as.enum_decl.name;
                 symtab_insert(c, &c->symbols, node->as.enum_decl.name, SYM_ENUM, t, node);
+
                 for (int i = 0; i < node->as.enum_decl.variant_count; i++) {
                     EnumVariant *v = &node->as.enum_decl.variants[i];
                     if (v && v->name) {
@@ -584,7 +581,9 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             break;
 
         case AST_CAPABILITY_USE:
+
             if (node->as.name) {
+
                 unsigned h = 5381;
                 for (const char *p = node->as.name; *p; p++)
                     h = ((h << 5) + h) + (unsigned char)*p;
@@ -605,7 +604,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             break;
 
         case AST_TYPEDEF:
-            //I’m tired of writing this shit
+
             if (node->as.name && node->type) {
                 symtab_insert(c, &c->symbols, node->as.name, SYM_TYPEDEF, node->type, node);
             }
@@ -626,6 +625,8 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     c->unsafe_depth = 0;
     c->current_tier = 0;
     c->capabilities = 0;
+
+
     Type *t_void = type_new(TYPE_VOID);
     Type *t_int  = type_new(TYPE_INT);
     Type *t_str  = type_new(TYPE_STRING);
@@ -637,15 +638,18 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     symtab_insert(c, &c->symbols, "print_str",  SYM_FUNC, fn_print, NULL);
     symtab_insert(c, &c->symbols, "print_char", SYM_FUNC, fn_print, NULL);
     symtab_insert(c, &c->symbols, "printf",     SYM_FUNC, fn_print, NULL);
+
     Type *fn_int = type_new(TYPE_FUNC);
     fn_int->return_type = t_int;
     symtab_insert(c, &c->symbols, "rand",   SYM_FUNC, fn_int, NULL);
     symtab_insert(c, &c->symbols, "system", SYM_FUNC, fn_int, NULL);
+
     symtab_insert(c, &c->symbols, "strlen", SYM_FUNC, fn_int, NULL);
     symtab_insert(c, &c->symbols, "strcmp", SYM_FUNC, fn_int, NULL);
     symtab_insert(c, &c->symbols, "abs",    SYM_FUNC, fn_int, NULL);
     symtab_insert(c, &c->symbols, "min",    SYM_FUNC, fn_int, NULL);
     symtab_insert(c, &c->symbols, "max",    SYM_FUNC, fn_int, NULL);
+    symtab_insert(c, &c->symbols, "len",    SYM_FUNC, fn_int, NULL);
     {
         Type *fn_void = type_new(TYPE_FUNC);
         fn_void->return_type = type_new(TYPE_VOID);
@@ -653,6 +657,7 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
         symtab_insert(c, &c->symbols, "strcat", SYM_FUNC, fn_void, NULL);
         Type *fn_p = type_new(TYPE_FUNC);
         fn_p->return_type = type_new(TYPE_PTR);
+
         symtab_insert(c, &c->symbols, "strbuf", SYM_FUNC, fn_p, NULL);
     }
 
@@ -665,12 +670,16 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     fn_end->return_type = t_void;
     symtab_insert(c, &c->symbols, "end",   SYM_FUNC, fn_end, NULL);
     symtab_insert(c, &c->symbols, "error", SYM_FUNC, fn_end, NULL);
+
+
     Type *fn_ptr = type_new(TYPE_FUNC);
     fn_ptr->return_type = type_new(TYPE_PTR);
     symtab_insert(c, &c->symbols, "raw_alloc",   SYM_FUNC, fn_ptr, NULL);
     symtab_insert(c, &c->symbols, "raw_free",    SYM_FUNC, fn_end, NULL);
     symtab_insert(c, &c->symbols, "raw_realloc", SYM_FUNC, fn_ptr, NULL);
     symtab_insert(c, &c->symbols, "add",         SYM_FUNC, fn_ptr, NULL);
+
+
     Type *fn_dict = type_new(TYPE_FUNC);
     fn_dict->return_type = type_new(TYPE_PTR);
     Type *fn_dict_void = type_new(TYPE_FUNC);
@@ -689,7 +698,10 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     symtab_insert(c, &c->symbols, "rmx_dict_size", SYM_FUNC, fn_dict_int, NULL);
     symtab_insert(c, &c->symbols, "rmx_dict_key_at", SYM_FUNC, fn_dict, NULL);
     symtab_insert(c, &c->symbols, "rmx_dict_val_at", SYM_FUNC, fn_dict_int, NULL);
+
     analyze_stmt(c, program);
+
+
     for (int b = 0; b < SYMBOL_TABLE_SIZE; b++) {
         for (Symbol *s = c->symbols.buckets[b]; s; s = s->next) {
             if (!s->name) continue;
