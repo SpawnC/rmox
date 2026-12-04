@@ -582,6 +582,8 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 case TOK_STAR:  iop = IR_MUL; break;
                 case TOK_SLASH: iop = IR_DIV; break;
                 case TOK_PERCENT: iop = IR_MOD; break;
+                case TOK_LSHIFT: iop = IR_SHL; break;
+                case TOK_RSHIFT: iop = IR_SHR; break;
                 case TOK_EQEQ:  iop = IR_CMPEQ; break;
                 case TOK_NEQ:   iop = IR_CMPNE; break;
                 case TOK_LT:    iop = IR_CMPLT; break;
@@ -707,6 +709,29 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             if (fname && strcmp(fname, "strbuf") == 0) {
                 int dst = new_vreg(f);
                 func_emit(f, IR_CALL, dst, -1, -1, 0, "__rmox_strbuf_ptr");
+                return dst;
+            }
+
+            if (fname && strcmp(fname, "len") == 0 && node->as.call.arg_count == 1) {
+                AstNode *arg = node->as.call.args[0];
+                int64_t n = -1;
+                if (arg && arg->kind == AST_IDENT && arg->as.name) {
+                    int base = 0, alen = 0;
+                    if (array_find(arg->as.name, &base, &alen))
+                        n = alen;
+                }
+                if (n < 0 && arg && arg->type && arg->type->kind == TYPE_ARRAY &&
+                    arg->type->array_size > 0)
+                    n = arg->type->array_size;
+                if (n < 0 && arg && arg->kind == AST_IDENT && arg->as.name) {
+                }
+                if (n >= 0) {
+                    int dst = new_vreg(f);
+                    func_emit(f, IR_IMM, dst, -1, -1, n, NULL);
+                    return dst;
+                }
+                int dst = new_vreg(f);
+                func_emit(f, IR_IMM, dst, -1, -1, 0, NULL);
                 return dst;
             }
 
@@ -894,6 +919,8 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     else if (op == TOK_STAR_EQ) iop = IR_MUL;
                     else if (op == TOK_SLASH_EQ) iop = IR_DIV;
                     else if (op == TOK_PERCENT_EQ) iop = IR_MOD;
+                    else if (op == TOK_LSHIFT_EQ) iop = IR_SHL;
+                    else if (op == TOK_RSHIFT_EQ) iop = IR_SHR;
                     func_emit(f, iop, dst, cur, val, 0, NULL);
                     func_emit(f, IR_COPY, lr, dst, -1, 0, NULL);
                     return lr;
@@ -1196,13 +1223,26 @@ static void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
         }
 
         case AST_FOR_IN: {
+            int vr = node->as.for_in.var_name
+                ? local_get(f, node->as.for_in.var_name)
+                : new_vreg(f);
 
+            int abase = -1, alen = -1;
+            int is_array = 0;
+            if (node->as.for_in.iterable &&
+                node->as.for_in.iterable->kind == AST_IDENT &&
+                node->as.for_in.iterable->as.name &&
+                array_find(node->as.for_in.iterable->as.name, &abase, &alen)) {
+                is_array = 1;
+            }
 
-            int vr = node->as.for_in.var_name ? local_get(f, node->as.for_in.var_name) : new_vreg(f);
-            func_emit(f, IR_IMM, vr, -1, -1, 0, NULL);
+            int idx = new_vreg(f);
+            func_emit(f, IR_IMM, idx, -1, -1, 0, NULL);
 
             int limr = new_vreg(f);
-            if (node->as.for_in.iterable) {
+            if (is_array) {
+                func_emit(f, IR_IMM, limr, -1, -1, alen, NULL);
+            } else if (node->as.for_in.iterable) {
                 int limv = lower_expr(c, m, f, node->as.for_in.iterable);
                 func_emit(f, IR_COPY, limr, limv, -1, 0, NULL);
             } else {
@@ -1219,15 +1259,25 @@ static void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             }
             func_emit(f, IR_LABEL, -1, -1, -1, start, NULL);
             int cmp = new_vreg(f);
-            func_emit(f, IR_CMPLT, cmp, vr, limr, 0, NULL);
+            func_emit(f, IR_CMPLT, cmp, idx, limr, 0, NULL);
             func_emit(f, IR_JZ, -1, cmp, -1, end, NULL);
+
+            if (is_array) {
+                int elem = new_vreg(f);
+                /* IR_LOAD with b=alen, imm=abase, a=idx → bounds-checked slot load */
+                func_emit(f, IR_LOAD, elem, idx, alen, abase, NULL);
+                func_emit(f, IR_COPY, vr, elem, -1, 0, NULL);
+            } else {
+                func_emit(f, IR_COPY, vr, idx, -1, 0, NULL);
+            }
+
             lower_stmt(c, m, f, node->as.for_in.body);
             func_emit(f, IR_LABEL, -1, -1, -1, cont, NULL);
             int one = new_vreg(f);
             func_emit(f, IR_IMM, one, -1, -1, 1, NULL);
             int nxt = new_vreg(f);
-            func_emit(f, IR_ADD, nxt, vr, one, 0, NULL);
-            func_emit(f, IR_COPY, vr, nxt, -1, 0, NULL);
+            func_emit(f, IR_ADD, nxt, idx, one, 0, NULL);
+            func_emit(f, IR_COPY, idx, nxt, -1, 0, NULL);
             func_emit(f, IR_JMP, -1, -1, -1, start, NULL);
             func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
             if (loop_sp > 0) loop_sp--;
@@ -1530,7 +1580,8 @@ static int ir_uses_v(IrInst *in, int v) {
     if (v < 0) return 0;
     if (in->a == v) return 1;
     if (in->b == v && (in->op == IR_ADD || in->op == IR_SUB || in->op == IR_MUL ||
-        in->op == IR_DIV || in->op == IR_MOD || in->op == IR_CMPEQ || in->op == IR_CMPNE ||
+        in->op == IR_DIV || in->op == IR_MOD || in->op == IR_SHL || in->op == IR_SHR ||
+        in->op == IR_CMPEQ || in->op == IR_CMPNE ||
         in->op == IR_CMPLT || in->op == IR_CMPLE || in->op == IR_CMPGT || in->op == IR_CMPGE ||
         in->op == IR_AND || in->op == IR_OR || in->op == IR_STORE))
         return 1;
@@ -1541,7 +1592,7 @@ static int ir_defs_v(IrInst *in, int v) {
     if (v < 0 || in->dst != v) return 0;
     switch (in->op) {
         case IR_IMM: case IR_COPY: case IR_ADD: case IR_SUB: case IR_MUL:
-        case IR_DIV: case IR_MOD: case IR_NEG: case IR_NOT:
+        case IR_DIV: case IR_MOD: case IR_SHL: case IR_SHR: case IR_NEG: case IR_NOT:
         case IR_CMPEQ: case IR_CMPNE: case IR_CMPLT: case IR_CMPLE:
         case IR_CMPGT: case IR_CMPGE: case IR_AND: case IR_OR:
         case IR_LEA_STR: case IR_LEA_LOCAL: case IR_LOAD: case IR_CALL:
@@ -1668,11 +1719,8 @@ static void ra_load(FILE *out, int *ra, int v, const char *dst) {
         emitf(out, "    xor %s, %s", dst, dst);
         return;
     }
-
-    if (ra && ra[v] >= 0 && ra_is_callee(ra[v]))
-        emitf(out, "    mov %s, %s", dst, ra_names[ra[v]]);
-    else
-        emitf(out, "    mov %s, [rbp%d]", dst, slot_off(v));
+    (void)ra;
+    emitf(out, "    mov %s, [rbp%d]", dst, slot_off(v));
 }
 
 static void ra_store(FILE *out, int *ra, int v, const char *src) {
@@ -1810,7 +1858,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                 else
                     KILL_IMM(in->dst);
                 break;
-            case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_MOD:
+            case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_MOD: case IR_SHL: case IR_SHR:
             case IR_CMPEQ: case IR_CMPNE: case IR_CMPLT: case IR_CMPLE:
             case IR_CMPGT: case IR_CMPGE: case IR_AND: case IR_OR: {
                 int b_imm = (imm_known && in->b >= 0 && in->b < f->n_vregs && imm_known[in->b]);
@@ -1862,6 +1910,24 @@ static void emit_func(FILE *out, IrFunc *f) {
                             emitf(out, "    cqo");
                             emitf(out, "    idiv rbx");
                             emitf(out, "    mov rax, rdx");
+                        }
+                        break;
+                    case IR_SHL:
+                        if (b_imm) {
+                            emitf(out, "    mov rcx, %lld", (long long)(bval & 63));
+                            emitf(out, "    shl rax, cl");
+                        } else {
+                            emitf(out, "    mov rcx, rbx");
+                            emitf(out, "    shl rax, cl");
+                        }
+                        break;
+                    case IR_SHR:
+                        if (b_imm) {
+                            emitf(out, "    mov rcx, %lld", (long long)(bval & 63));
+                            emitf(out, "    sar rax, cl");
+                        } else {
+                            emitf(out, "    mov rcx, rbx");
+                            emitf(out, "    sar rax, cl");
                         }
                         break;
                     case IR_CMPEQ:
@@ -2039,15 +2105,14 @@ static void emit_func(FILE *out, IrFunc *f) {
                     int base = (int)in->imm;
                     int idxv = in->a;
                     int alen = in->b;
-                    if (rax_v != idxv)
-                        emitf(out, "    mov rax, [rbp%d]", slot_off(idxv));
+                    emitf(out, "    mov rax, [rbp%d]", slot_off(idxv));
                     emitf(out, "    cmp rax, %d", alen);
                     emitf(out, "    jae __rmox_bounds");
                     emitf(out, "    cmp rax, 0");
                     emitf(out, "    jl __rmox_bounds");
                     emitf(out, "    imul rax, 8");
                     emitf(out, "    lea rbx, [rbp%d]", slot_off(base));
-                    emitf(out, "    sub rbx, rax");
+                    emitf(out, "    add rbx, rax");
                     emitf(out, "    mov rax, [rbx]");
                     ra_store(out, ra, dst, "rax");
                 } else {
@@ -2680,6 +2745,14 @@ static int ir_fold_binary(IrOp op, int64_t a, int64_t b, int64_t *out) {
         case IR_MUL: *out = a * b; return 1;
         case IR_DIV: if (b == 0) return 0; *out = a / b; return 1;
         case IR_MOD: if (b == 0) return 0; *out = a % b; return 1;
+        case IR_SHL:
+            if (b < 0 || b >= 64) return 0;
+            *out = (int64_t)((uint64_t)a << (unsigned)b);
+            return 1;
+        case IR_SHR:
+            if (b < 0 || b >= 64) return 0;
+            *out = a >> b;
+            return 1;
         case IR_CMPEQ: *out = (a == b); return 1;
         case IR_CMPNE: *out = (a != b); return 1;
         case IR_CMPLT: *out = (a <  b); return 1;
@@ -2777,7 +2850,7 @@ static int ir_opt_pass(IrFunc *f) {
                 }
                 break;
 
-            case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_MOD:
+            case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_MOD: case IR_SHL: case IR_SHR:
             case IR_CMPEQ: case IR_CMPNE:
             case IR_CMPLT: case IR_CMPLE: case IR_CMPGT: case IR_CMPGE:
             case IR_AND: case IR_OR: {
@@ -2852,6 +2925,12 @@ static int ir_opt_pass(IrFunc *f) {
                             ir_to_imm(in, 0);
                             SET(in->dst, 0);
                         }
+                        changed = 1;
+                        break;
+                    }
+                    if ((in->op == IR_SHL || in->op == IR_SHR) && b == 0) {
+                        ir_copy_to_src(in, in->a);
+                        if (ka) SET(in->dst, kval[in->a]); else KILL(in->dst);
                         changed = 1;
                         break;
                     }
