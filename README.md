@@ -358,12 +358,10 @@ Generated executables use the System V AMD64 calling convention and the Linux EL
 The current version has several limitations:
 
 - Linux x86-64 is the only supported target.
-- No garbage collector.
+- No garbage collector. `in future`
 - No ownership or borrow checker.
-- No nullable types.
-- No `void*`.
-- No function pointers.
-- No circular imports.
+- No nullable types. `in future`
+- No circular imports. `in future`
 
 ## Project Structure
 
