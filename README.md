@@ -26,12 +26,10 @@ The compiler is written in C11 and translates `.rmx` source files into native EL
 - Len for arrays
 - Shift operators `<<`, `>>`
 - Peephole
-- Constant folding 
-## In development
+- Constant folding
+- for .. in
 
-**1.4**
-- Clearer compiler diagnostics
-- `for … in` over arrays
+## In development
 
 **1.5**
 - `float` type
@@ -40,6 +38,9 @@ The compiler is written in C11 and translates `.rmx` source files into native EL
 **1.6** 
 - function pointers
 - human-readable `any`/`voidptr`
+
+**1.7**
+- split ir.c into parts
   
 ## Requirements
 
