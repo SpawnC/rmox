@@ -1,5 +1,6 @@
 //ir.c
 #include "ir.h"
+#include "float.h"
 #include <stdarg.h>
 
 
@@ -378,7 +379,9 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
         }
         case AST_FLOAT_LIT: {
             int r = new_vreg(f);
-            func_emit(f, IR_IMM, r, -1, -1, (int64_t)node->as.float_val, NULL);
+            uint32_t bits = float_bits_from_f64(node->as.float_val);
+            float_pool_add_bits(bits);
+            func_emit(f, IR_FIMM, r, -1, -1, (int64_t)(uint64_t)bits, NULL);
             return r;
         }
         case AST_BOOL_LIT: {
@@ -572,6 +575,90 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     return dst;
                 }
             }
+            /* float arithmetic / compare */
+            {
+                Type *lt = node->as.binary.left ? node->as.binary.left->type : NULL;
+                Type *rt = node->as.binary.right ? node->as.binary.right->type : NULL;
+                Type *nt = node->type;
+                int lf = lt && (lt->kind == TYPE_FLOAT || lt->kind == TYPE_DOUBLE);
+                int rf = rt && (rt->kind == TYPE_FLOAT || rt->kind == TYPE_DOUBLE);
+                int nf = nt && (nt->kind == TYPE_FLOAT || nt->kind == TYPE_DOUBLE ||
+                               nt->kind == TYPE_BOOL);
+                if (lf || rf || (nf && (lf || rf))) {
+                    /* const fold float op float */
+                    if (node->as.binary.left && node->as.binary.right &&
+                        (node->as.binary.left->kind == AST_FLOAT_LIT ||
+                         node->as.binary.left->kind == AST_INT_LIT) &&
+                        (node->as.binary.right->kind == AST_FLOAT_LIT ||
+                         node->as.binary.right->kind == AST_INT_LIT)) {
+                        double a = node->as.binary.left->kind == AST_FLOAT_LIT
+                            ? node->as.binary.left->as.float_val
+                            : (double)node->as.binary.left->as.int_val;
+                        double b = node->as.binary.right->kind == AST_FLOAT_LIT
+                            ? node->as.binary.right->as.float_val
+                            : (double)node->as.binary.right->as.int_val;
+                        int is_cmp = 0;
+                        double r = 0;
+                        int ok = 1;
+                        switch (op) {
+                            case TOK_PLUS: r = a + b; break;
+                            case TOK_MINUS: r = a - b; break;
+                            case TOK_STAR: r = a * b; break;
+                            case TOK_SLASH:
+                                if (b == 0.0) ok = 0;
+                                else r = a / b;
+                                break;
+                            case TOK_EQEQ: is_cmp = 1; r = (a == b); break;
+                            case TOK_NEQ:  is_cmp = 1; r = (a != b); break;
+                            case TOK_LT:   is_cmp = 1; r = (a < b); break;
+                            case TOK_LTE:  is_cmp = 1; r = (a <= b); break;
+                            case TOK_GT:   is_cmp = 1; r = (a > b); break;
+                            case TOK_GTE:  is_cmp = 1; r = (a >= b); break;
+                            default: ok = 0; break;
+                        }
+                        if (ok) {
+                            int dst = new_vreg(f);
+                            if (is_cmp)
+                                func_emit(f, IR_IMM, dst, -1, -1, (int64_t)r, NULL);
+                            else {
+                                uint32_t bits = float_bits_from_f64(r);
+                                float_pool_add_bits(bits);
+                                func_emit(f, IR_FIMM, dst, -1, -1, (int64_t)(uint64_t)bits, NULL);
+                            }
+                            return dst;
+                        }
+                    }
+                    int L = lower_expr(c, m, f, node->as.binary.left);
+                    int R = lower_expr(c, m, f, node->as.binary.right);
+                    if (lt && !(lt->kind == TYPE_FLOAT || lt->kind == TYPE_DOUBLE)) {
+                        int t = new_vreg(f);
+                        func_emit(f, IR_I2F, t, L, -1, 0, NULL);
+                        L = t;
+                    }
+                    if (rt && !(rt->kind == TYPE_FLOAT || rt->kind == TYPE_DOUBLE)) {
+                        int t = new_vreg(f);
+                        func_emit(f, IR_I2F, t, R, -1, 0, NULL);
+                        R = t;
+                    }
+                    int dst = new_vreg(f);
+                    IrOp iop = IR_FADD;
+                    switch (op) {
+                        case TOK_PLUS:  iop = IR_FADD; break;
+                        case TOK_MINUS: iop = IR_FSUB; break;
+                        case TOK_STAR:  iop = IR_FMUL; break;
+                        case TOK_SLASH: iop = IR_FDIV; break;
+                        case TOK_EQEQ:  iop = IR_FCMPEQ; break;
+                        case TOK_NEQ:   iop = IR_FCMPNE; break;
+                        case TOK_LT:    iop = IR_FCMPLT; break;
+                        case TOK_LTE:   iop = IR_FCMPLE; break;
+                        case TOK_GT:    iop = IR_FCMPGT; break;
+                        case TOK_GTE:   iop = IR_FCMPGE; break;
+                        default: iop = IR_FADD; break;
+                    }
+                    func_emit(f, iop, dst, L, R, 0, NULL);
+                    return dst;
+                }
+            }
             int L = lower_expr(c, m, f, node->as.binary.left);
             int R = lower_expr(c, m, f, node->as.binary.right);
             int dst = new_vreg(f);
@@ -638,10 +725,22 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     return dst;
                 }
             }
+            if (operand && operand->kind == AST_FLOAT_LIT && node->as.binary.op == TOK_MINUS) {
+                int dst = new_vreg(f);
+                uint32_t bits = float_bits_from_f64(-operand->as.float_val);
+                float_pool_add_bits(bits);
+                func_emit(f, IR_FIMM, dst, -1, -1, (int64_t)(uint64_t)bits, NULL);
+                return dst;
+            }
             int src = lower_expr(c, m, f, operand);
             int dst = new_vreg(f);
             if (node->as.binary.op == TOK_MINUS) {
-                func_emit(f, IR_NEG, dst, src, -1, 0, NULL);
+                Type *ot = operand ? operand->type : NULL;
+                if ((ot && (ot->kind == TYPE_FLOAT || ot->kind == TYPE_DOUBLE)) ||
+                    (node->type && (node->type->kind == TYPE_FLOAT || node->type->kind == TYPE_DOUBLE)))
+                    func_emit(f, IR_FNEG, dst, src, -1, 0, NULL);
+                else
+                    func_emit(f, IR_NEG, dst, src, -1, 0, NULL);
             } else if (node->as.binary.op == TOK_NOT || node->as.binary.op == TOK_BANG) {
                 func_emit(f, IR_NOT, dst, src, -1, 0, NULL);
             } else if (node->as.binary.op == TOK_BANG_BANG) {
@@ -908,16 +1007,32 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
         case AST_ASSIGN: {
             int val = lower_expr(c, m, f, node->as.assign.value);
             AstNode *tgt = node->as.assign.target;
+            Type *tt = tgt ? tgt->type : NULL;
+            Type *vt = node->as.assign.value ? node->as.assign.value->type : NULL;
+            if (tt && vt) {
+                int tf = (tt->kind == TYPE_FLOAT || tt->kind == TYPE_DOUBLE);
+                int vf = (vt->kind == TYPE_FLOAT || vt->kind == TYPE_DOUBLE);
+                if (tf && !vf) {
+                    int t = new_vreg(f);
+                    func_emit(f, IR_I2F, t, val, -1, 0, NULL);
+                    val = t;
+                } else if (!tf && vf) {
+                    int t = new_vreg(f);
+                    func_emit(f, IR_F2I, t, val, -1, 0, NULL);
+                    val = t;
+                }
+            }
             if (tgt && tgt->kind == AST_IDENT) {
                 int lr = local_get(f, tgt->as.name);
                 TokenType op = node->as.assign.op;
                 if (op != TOK_EQ) {
                     int cur = lr;
                     int dst = new_vreg(f);
-                    IrOp iop = IR_ADD;
-                    if (op == TOK_MINUS_EQ) iop = IR_SUB;
-                    else if (op == TOK_STAR_EQ) iop = IR_MUL;
-                    else if (op == TOK_SLASH_EQ) iop = IR_DIV;
+                    int use_f = tt && (tt->kind == TYPE_FLOAT || tt->kind == TYPE_DOUBLE);
+                    IrOp iop = use_f ? IR_FADD : IR_ADD;
+                    if (op == TOK_MINUS_EQ) iop = use_f ? IR_FSUB : IR_SUB;
+                    else if (op == TOK_STAR_EQ) iop = use_f ? IR_FMUL : IR_MUL;
+                    else if (op == TOK_SLASH_EQ) iop = use_f ? IR_FDIV : IR_DIV;
                     else if (op == TOK_PERCENT_EQ) iop = IR_MOD;
                     else if (op == TOK_LSHIFT_EQ) iop = IR_SHL;
                     else if (op == TOK_RSHIFT_EQ) iop = IR_SHR;
@@ -1153,6 +1268,21 @@ static void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     }
                 } else if (node->as.var_decl.init) {
                     int v = lower_expr(c, m, f, node->as.var_decl.init);
+                    Type *dt = node->as.var_decl.decl_type;
+                    Type *it = node->as.var_decl.init->type;
+                    if (dt && it) {
+                        int df = (dt->kind == TYPE_FLOAT || dt->kind == TYPE_DOUBLE);
+                        int ivf = (it->kind == TYPE_FLOAT || it->kind == TYPE_DOUBLE);
+                        if (df && !ivf) {
+                            int t = new_vreg(f);
+                            func_emit(f, IR_I2F, t, v, -1, 0, NULL);
+                            v = t;
+                        } else if (!df && ivf) {
+                            int t = new_vreg(f);
+                            func_emit(f, IR_F2I, t, v, -1, 0, NULL);
+                            v = t;
+                        }
+                    }
                     func_emit(f, IR_COPY, lr, v, -1, 0, NULL);
                 } else {
                     func_emit(f, IR_IMM, lr, -1, -1, 0, NULL);
@@ -1583,7 +1713,10 @@ static int ir_uses_v(IrInst *in, int v) {
         in->op == IR_DIV || in->op == IR_MOD || in->op == IR_SHL || in->op == IR_SHR ||
         in->op == IR_CMPEQ || in->op == IR_CMPNE ||
         in->op == IR_CMPLT || in->op == IR_CMPLE || in->op == IR_CMPGT || in->op == IR_CMPGE ||
-        in->op == IR_AND || in->op == IR_OR || in->op == IR_STORE))
+        in->op == IR_AND || in->op == IR_OR || in->op == IR_STORE ||
+        in->op == IR_FADD || in->op == IR_FSUB || in->op == IR_FMUL || in->op == IR_FDIV ||
+        in->op == IR_FCMPEQ || in->op == IR_FCMPNE || in->op == IR_FCMPLT ||
+        in->op == IR_FCMPLE || in->op == IR_FCMPGT || in->op == IR_FCMPGE))
         return 1;
     return 0;
 }
@@ -1596,6 +1729,9 @@ static int ir_defs_v(IrInst *in, int v) {
         case IR_CMPEQ: case IR_CMPNE: case IR_CMPLT: case IR_CMPLE:
         case IR_CMPGT: case IR_CMPGE: case IR_AND: case IR_OR:
         case IR_LEA_STR: case IR_LEA_LOCAL: case IR_LOAD: case IR_CALL:
+        case IR_FIMM: case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV:
+        case IR_FNEG: case IR_FCMPEQ: case IR_FCMPNE: case IR_FCMPLT:
+        case IR_FCMPLE: case IR_FCMPGT: case IR_FCMPGE: case IR_I2F: case IR_F2I:
             return 1;
         default: return 0;
     }
@@ -2204,6 +2340,126 @@ static void emit_func(FILE *out, IrFunc *f) {
                 rax_v = -1;
                 break;
             }
+            case IR_FIMM: {
+                uint32_t bits = (uint32_t)(uint64_t)in->imm;
+                emitf(out, "    mov eax, 0x%08x", (unsigned)bits);
+                if (in->dst >= 0) {
+                    emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
+                    if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
+                        emitf(out, "    mov %s, rax", ra_names[ra[in->dst]]);
+                }
+                rax_v = in->dst;
+                break;
+            }
+            case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV:
+            case IR_FCMPEQ: case IR_FCMPNE: case IR_FCMPLT: case IR_FCMPLE:
+            case IR_FCMPGT: case IR_FCMPGE: {
+                if (in->a >= 0) ra_load(out, ra, in->a, "rax");
+                else emitf(out, "    xor rax, rax");
+                emitf(out, "    movd xmm0, eax");
+                if (in->b >= 0) {
+                    ra_load(out, ra, in->b, "rbx");
+                    emitf(out, "    movd xmm1, ebx");
+                } else {
+                    emitf(out, "    pxor xmm1, xmm1");
+                }
+                switch (in->op) {
+                    case IR_FADD: emitf(out, "    addss xmm0, xmm1"); break;
+                    case IR_FSUB: emitf(out, "    subss xmm0, xmm1"); break;
+                    case IR_FMUL: emitf(out, "    mulss xmm0, xmm1"); break;
+                    case IR_FDIV:
+                        emitf(out, "    divss xmm0, xmm1");
+                        break;
+                    case IR_FCMPEQ:
+                        emitf(out, "    ucomiss xmm0, xmm1");
+                        emitf(out, "    sete al");
+                        emitf(out, "    setnp ah");
+                        emitf(out, "    and al, ah");
+                        emitf(out, "    movzx rax, al");
+                        break;
+                    case IR_FCMPNE:
+                        emitf(out, "    ucomiss xmm0, xmm1");
+                        emitf(out, "    setne al");
+                        emitf(out, "    setp ah");
+                        emitf(out, "    or al, ah");
+                        emitf(out, "    movzx rax, al");
+                        break;
+                    case IR_FCMPLT:
+                        emitf(out, "    ucomiss xmm0, xmm1");
+                        emitf(out, "    setb al");
+                        emitf(out, "    movzx rax, al");
+                        break;
+                    case IR_FCMPLE:
+                        emitf(out, "    ucomiss xmm0, xmm1");
+                        emitf(out, "    setbe al");
+                        emitf(out, "    movzx rax, al");
+                        break;
+                    case IR_FCMPGT:
+                        emitf(out, "    ucomiss xmm0, xmm1");
+                        emitf(out, "    seta al");
+                        emitf(out, "    movzx rax, al");
+                        break;
+                    case IR_FCMPGE:
+                        emitf(out, "    ucomiss xmm0, xmm1");
+                        emitf(out, "    setae al");
+                        emitf(out, "    movzx rax, al");
+                        break;
+                    default: break;
+                }
+                if (in->op == IR_FADD || in->op == IR_FSUB || in->op == IR_FMUL || in->op == IR_FDIV) {
+                    emitf(out, "    movd eax, xmm0");
+                    emitf(out, "    mov eax, eax");
+                }
+                if (in->dst >= 0) {
+                    emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
+                    if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
+                        emitf(out, "    mov %s, rax", ra_names[ra[in->dst]]);
+                }
+                rax_v = in->dst;
+                break;
+            }
+            case IR_FNEG: {
+                if (in->a >= 0) ra_load(out, ra, in->a, "rax");
+                else emitf(out, "    xor rax, rax");
+                emitf(out, "    movd xmm0, eax");
+                emitf(out, "    mov eax, 0x80000000");
+                emitf(out, "    movd xmm1, eax");
+                emitf(out, "    xorps xmm0, xmm1");
+                emitf(out, "    movd eax, xmm0");
+                if (in->dst >= 0) {
+                    emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
+                    if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
+                        emitf(out, "    mov %s, rax", ra_names[ra[in->dst]]);
+                }
+                rax_v = in->dst;
+                break;
+            }
+            case IR_I2F: {
+                if (in->a >= 0) ra_load(out, ra, in->a, "rax");
+                else emitf(out, "    xor rax, rax");
+                emitf(out, "    cvtsi2ss xmm0, rax");
+                emitf(out, "    movd eax, xmm0");
+                if (in->dst >= 0) {
+                    emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
+                    if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
+                        emitf(out, "    mov %s, rax", ra_names[ra[in->dst]]);
+                }
+                rax_v = in->dst;
+                break;
+            }
+            case IR_F2I: {
+                if (in->a >= 0) ra_load(out, ra, in->a, "rax");
+                else emitf(out, "    xor rax, rax");
+                emitf(out, "    movd xmm0, eax");
+                emitf(out, "    cvttss2si rax, xmm0");
+                if (in->dst >= 0) {
+                    emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
+                    if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
+                        emitf(out, "    mov %s, rax", ra_names[ra[in->dst]]);
+                }
+                rax_v = in->dst;
+                break;
+            }
             default:
                 emitf(out, "    ; unhandled ir %d", (int)in->op);
                 fprintf(stderr, "rmoxc: internal: unhandled IR op %d in emit\n", (int)in->op);
@@ -2638,6 +2894,8 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "    pop rbp");
     emitf(out, "    ret");
 
+    float_emit_runtime(out);
+
     for (int i = 0; i < mod->func_count; i++)
         emit_func(out, &mod->funcs[i]);
 
@@ -2673,6 +2931,10 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "section .rodata");
     emitf(out, "__rmox_bounds_msg: db \"array index out of bounds\", 10, 0");
     emitf(out, "__rmox_div0_msg: db \"division by zero\", 10, 0");
+    emitf(out, "__rmox_f_nan: db \"nan\", 0");
+    emitf(out, "__rmox_f_pinf: db \"inf\", 0");
+    emitf(out, "__rmox_f_ninf: db \"-inf\", 0");
+    float_emit_rodata(out);
 
 
     emitf(out, "section .bss");
@@ -3153,6 +3415,7 @@ bool ir_compile(Compiler *c, AstNode *program, const char *out_path) {
     locals_clear();
     fields_clear();
     loop_sp = 0;
+    float_pool_clear();
 
     if (!program) return false;
 
