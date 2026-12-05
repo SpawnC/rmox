@@ -1,6 +1,6 @@
 //ir.c
 #include "ir.h"
-#include "float.h"
+#include "rmox_float.h"
 #include <stdarg.h>
 
 
