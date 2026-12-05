@@ -310,6 +310,10 @@ file.rmx:4:5: error (r3): type mismatch in assignment: cannot assign 'string' to
 8. `nasm -f elf64`  
 9. `ld`
 
+<p align="center">
+  <img src="assets/pipeline.svg" alt="rMox compiler pipeline" width="460">
+</p>
+
 ## Limitations
 
 - Linux x86-64 only
