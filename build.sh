@@ -5,7 +5,7 @@ cd "$ROOT"
 OUT="${1:-/tmp/rmoxc}"
 gcc -Wall -Wextra -std=c11 -Wno-format-truncation -O2 \
   -o "$OUT" \
-  src/main.c src/lexer.c src/parser.c src/checker.c src/semantic.c src/ir.c \
+  src/main.c src/lexer.c src/parser.c src/checker.c src/semantic.c src/ir.c src/float.c \
   src/runtime/runtime.c src/runtime/dict.c src/runtime/panic.c \
   -I src -I src/runtime
 echo "built $OUT"
