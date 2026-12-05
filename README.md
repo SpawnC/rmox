@@ -1,6 +1,12 @@
 # rMox
 
-**rMox** is a statically typed systems language for Linux x86-64
+**rMox** 
+
+<p align="center">
+  <img src="assets/logo.svg" alt="rMox" width="720">
+</p>
+
+is a statically typed systems language for Linux x86-64
 
 The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
