@@ -328,7 +328,6 @@ rmox/
 ## Documentation
 
 - [LanguageGuide.md](LanguageGuide.md) — syntax and semantics
-- [WikiBooks (RU)](https://ru.wikibooks.org/wiki/RMox)
 
 ## License
 
