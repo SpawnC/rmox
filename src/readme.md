@@ -1,20 +1,25 @@
 # /src
 
-The /src folder is where all the main source code for the compiler is located
+The `/src` folder holds the entire compiler source. Everything that turns `.rmx` into an ELF binary lives here.
 
-- `main.c`
-- `parser.c`
-- `ir.c`
-- `checker.c`
-- `float.c`
-- `lexer.c`
-- `semantic.c`
-- `ir.h`
-- `float.h`
-- `compiler.h`
-## and src/runtime/
+## Core pipeline
 
-- `runtime.c`
-- `panic.c`
-- `dict.c`
-- `runtime.h`
+- `main.c` — entry point, CLI flags (`-S`, `-o`, `-run`, …), drives the full pipeline from source to binary
+- `lexer.c` — tokenizer: turns source text into a stream of tokens
+- `parser.c` — recursive-descent parser: builds the AST from tokens
+- `checker.c` — name resolution, `main` presence, basic structural checks before types
+- `semantic.c` — type checking, symbol tables, builtins, type rules for expressions and statements
+- `ir.c` / `ir.h` — intermediate representation, lowering from AST, register allocation, constant folding, peephole opts, NASM emission
+- `compiler.h` — shared structures, prototypes, version string, common helpers used across the pipeline
+
+## Floating point
+
+- `float.c` / `float.h` — float type support, float IR ops, conversion helpers, `print_float` runtime glue
+
+## Runtime (`src/runtime/`)
+
+Linked into every generated program:
+
+- `runtime.c` / `runtime.h` — I/O (`print`, `print_int`, …), basic memory helpers, syscall wrappers
+- `dict.c` — simple dictionary / map used by the runtime
+- `panic.c` — runtime trap handlers (div-by-zero, bounds check, etc.)
