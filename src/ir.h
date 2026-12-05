@@ -39,6 +39,20 @@ typedef enum {
     IR_RET,
     IR_YIELD,
     IR_COMMENT,
+    IR_FIMM,
+    IR_FADD,
+    IR_FSUB,
+    IR_FMUL,
+    IR_FDIV,
+    IR_FNEG,
+    IR_FCMPEQ,
+    IR_FCMPNE,
+    IR_FCMPLT,
+    IR_FCMPLE,
+    IR_FCMPGT,
+    IR_FCMPGE,
+    IR_I2F,
+    IR_F2I,
 } IrOp;
 
 typedef struct {
