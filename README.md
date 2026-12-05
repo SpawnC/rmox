@@ -1,6 +1,6 @@
 # rMox
 
-**rMox** 
+**rMox**
 
 <p align="center">
   <img src="assets/logo.svg" alt="rMox" width="720">
@@ -8,7 +8,7 @@
 
 is a statically typed systems language for Linux x86-64
 
-The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
+The compiler is written in C (C11). It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
 Current release: **1.4**
 
@@ -32,9 +32,9 @@ Current release: **1.4**
 
 | Version | Planned |
 |---------|---------|
-| **1.5** | `float`, `print_float` |
 | **1.6** | function pointers, human-readable `any` / `voidptr` |
 | **1.7** | split `ir.c` into `src/ir/` |
+| **1.8** | `zero` keyword, richer diagnostics |
 
 ## Requirements
 
@@ -325,14 +325,13 @@ file.rmx:4:5: error (r3): type mismatch in assignment: cannot assign 'string' to
 ## Project structure
 
 ```text
-rmox/
-├── src/           # compiler sources
-│   └── runtime/   # runtime support
-├── examples/      # sample programs
-├── Makefile
-├── build.sh
-├── LanguageGuide.md
-└── README.md
+src/           # compiler sources
+└── runtime/   # runtime support
+examples/      # sample programs
+Makefile
+build.sh
+LanguageGuide.md
+README.md
 ```
 
 ## Documentation
@@ -342,3 +341,4 @@ rmox/
 ## License
 
 MIT. See [LICENSE](LICENSE).
+```
