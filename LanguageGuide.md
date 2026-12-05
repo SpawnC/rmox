@@ -400,7 +400,7 @@ Examples of codes:
 
 Any form of `NULL` / `null` is rejected:
 
-> What kind of nonsense is that? It's not 1972 anymore
+> It's not 1972 anymore
 
 At runtime the process aborts on division by zero and on out-of-bounds array access.
 
