@@ -10,7 +10,7 @@ is a statically typed systems language for Linux x86-64
 
 The compiler is written in C (C11). It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
-Current release: **1.4**
+Current release: **1.5**
 
 ## Features
 
