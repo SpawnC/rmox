@@ -1,4 +1,4 @@
-//* semantic.c
+//semantic.c
 #include "compiler.h"
 
 
@@ -137,7 +137,7 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             node->type = type_new(TYPE_INT);
             return node->type;
         case AST_FLOAT_LIT:
-            node->type = type_new(TYPE_DOUBLE);
+            node->type = type_new(TYPE_FLOAT);
             return node->type;
         case AST_STRING_LIT:
             node->type = type_new(TYPE_STRING);
@@ -214,6 +214,34 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                 return node->type;
             }
 
+            int lf = lt && (lt->kind == TYPE_FLOAT || lt->kind == TYPE_DOUBLE);
+            int rf = rt && (rt->kind == TYPE_FLOAT || rt->kind == TYPE_DOUBLE);
+            int li = lt && (lt->kind == TYPE_INT || lt->kind == TYPE_CHAR || lt->kind == TYPE_BOOL || lt->kind == TYPE_ENUM);
+            int ri = rt && (rt->kind == TYPE_INT || rt->kind == TYPE_CHAR || rt->kind == TYPE_BOOL || rt->kind == TYPE_ENUM);
+
+            if (lf || rf) {
+                if (!(lf || li) || !(rf || ri)) {
+                    diag_error(c, node, "r3",
+                        "invalid operands for float operator: '%s' and '%s'",
+                        type_name(lt), type_name(rt));
+                    node->type = type_new(TYPE_ERROR);
+                    return node->type;
+                }
+                TokenType op = node->as.binary.op;
+                if (op == TOK_EQEQ || op == TOK_NEQ || op == TOK_LT || op == TOK_LTE ||
+                    op == TOK_GT || op == TOK_GTE) {
+                    node->type = type_new(TYPE_BOOL);
+                } else if (op == TOK_PERCENT || op == TOK_LSHIFT || op == TOK_RSHIFT ||
+                           op == TOK_AMP || op == TOK_PIPE || op == TOK_CARET_BIT) {
+                    diag_error(c, node, "r3",
+                        "operator not defined for float");
+                    node->type = type_new(TYPE_ERROR);
+                } else {
+                    node->type = type_new(TYPE_FLOAT);
+                }
+                return node->type;
+            }
+
             node->type = lt;
             (void)rt;
             return node->type;
@@ -279,6 +307,7 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                 }
                 if (strcmp(name, "print") == 0 || strcmp(name, "print_int") == 0 ||
                     strcmp(name, "print_str") == 0 || strcmp(name, "printf") == 0 ||
+                    strcmp(name, "print_float") == 0 ||
                     strcmp(name, "end") == 0 || strcmp(name, "error") == 0) {
                     node->type = type_new(TYPE_VOID);
                     return node->type;
@@ -297,9 +326,15 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             Type *tt = analyze_expr(c, node->as.assign.target);
             Type *vt = analyze_expr(c, node->as.assign.value);
             if (!type_equal(tt, vt) && tt->kind != TYPE_ERROR && vt->kind != TYPE_ERROR) {
-                diag_error(c, node, "r3",
-                    "type mismatch in assignment: cannot assign '%s' to '%s'",
-                    type_name(vt), type_name(tt));
+                int tf = tt && (tt->kind == TYPE_FLOAT || tt->kind == TYPE_DOUBLE);
+                int vf = vt && (vt->kind == TYPE_FLOAT || vt->kind == TYPE_DOUBLE);
+                int ti = tt && (tt->kind == TYPE_INT || tt->kind == TYPE_CHAR || tt->kind == TYPE_BOOL);
+                int vi = vt && (vt->kind == TYPE_INT || vt->kind == TYPE_CHAR || vt->kind == TYPE_BOOL);
+                if (!((tf && vi) || (ti && vf) || (tf && vf))) {
+                    diag_error(c, node, "r3",
+                        "type mismatch in assignment: cannot assign '%s' to '%s'",
+                        type_name(vt), type_name(tt));
+                }
             }
             node->type = tt;
             return tt;
@@ -398,7 +433,13 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                 Type *it = analyze_expr(c, node->as.var_decl.init);
                 if (ty && it && ty->kind != TYPE_AUTO && ty->kind != TYPE_ERROR &&
                     it->kind != TYPE_ERROR && !type_equal(ty, it)) {
-                    if (ty->kind != TYPE_PTR && it->kind != TYPE_PTR &&
+                    int tf = (ty->kind == TYPE_FLOAT || ty->kind == TYPE_DOUBLE);
+                    int iff = (it->kind == TYPE_FLOAT || it->kind == TYPE_DOUBLE);
+                    int ti = (ty->kind == TYPE_INT || ty->kind == TYPE_CHAR || ty->kind == TYPE_BOOL);
+                    int ii = (it->kind == TYPE_INT || it->kind == TYPE_CHAR || it->kind == TYPE_BOOL);
+                    int numeric_ok = (tf && ii) || (ti && iff) || (tf && iff);
+                    if (!numeric_ok &&
+                        ty->kind != TYPE_PTR && it->kind != TYPE_PTR &&
                         ty->kind != TYPE_STRUCT && it->kind != TYPE_STRUCT) {
                         diag_error(c, node, "r3",
                             "initializer type mismatch: expected '%s', got '%s'",
@@ -637,6 +678,7 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     symtab_insert(c, &c->symbols, "print_int",  SYM_FUNC, fn_print, NULL);
     symtab_insert(c, &c->symbols, "print_str",  SYM_FUNC, fn_print, NULL);
     symtab_insert(c, &c->symbols, "print_char", SYM_FUNC, fn_print, NULL);
+    symtab_insert(c, &c->symbols, "print_float", SYM_FUNC, fn_print, NULL);
     symtab_insert(c, &c->symbols, "printf",     SYM_FUNC, fn_print, NULL);
 
     Type *fn_int = type_new(TYPE_FUNC);
