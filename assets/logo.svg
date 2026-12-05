@@ -1,12 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="240" viewBox="0 0 720 240" role="img" aria-label="rMox logo">
-  <rect width="720" height="240" rx="16" fill="#0d1117"/>
-  <text x="48" y="104"
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="200" viewBox="0 0 960 200" role="img" aria-label="rMox logo">
+  <text x="64" y="130"
         font-family="'JetBrains Mono','Fira Code',Consolas,'Courier New',monospace"
-        font-size="88" font-weight="700" fill="#39ff88">>_</text>
-  <text x="224" y="104"
+        font-size="112" font-weight="700" fill="#39ff88">>_</text>
+  <text x="300" y="130"
         font-family="'JetBrains Mono','Fira Code',Consolas,'Courier New',monospace"
-        font-size="88" font-weight="700" fill="#e6edf3" letter-spacing="-2">rMox</text>
-<text x="228" y="134"
+        font-size="112" font-weight="700" fill="#e6edf3" letter-spacing="-2">rMox</text>
+  <text x="305" y="166"
         font-family="'JetBrains Mono','Fira Code',Consolas,'Courier New',monospace"
-        font-size="14" fill="#7d8590">statically typed systems language</text>
+        font-size="22" fill="#7d8590">statically typed systems language · linux x86-64</text>
 </svg>
