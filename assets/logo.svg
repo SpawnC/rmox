@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="160" viewBox="0 0 720 160" role="img" aria-label="rMox logo">
-  <rect width="720" height="160" rx="16" fill="#0d1117"/>
+  <rect width="720" height="240" rx="16" fill="#0d1117"/>
   <text x="48" y="104"
         font-family="'JetBrains Mono','Fira Code',Consolas,'Courier New',monospace"
         font-size="88" font-weight="700" fill="#39ff88">>_</text>
