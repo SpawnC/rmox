@@ -8,7 +8,7 @@
 
 is a statically typed systems language for Linux x86-64
 
-The compiler is written in C (C11). It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
+The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
 Current release: **1.5**
 
@@ -27,6 +27,7 @@ Current release: **1.5**
 - Constant folding and peephole opts
 - Shift operators `<<` `>>`
 - Compile-time `len` for fixed arrays
+- `float` type, IEEE754 arithmetic, `print_float`
 
 ## In development
 
@@ -104,6 +105,7 @@ var string message = "Hello";
 | `void` | return type only |
 | `ptr[T]` | pointer to `T` |
 | `array T [N]` | fixed array of `N` elements |
+| `float` | IEEE754 64-bit floating point |
 
 Structs and enums are user-defined. C-style `NULL` / `null` is rejected with a moral error. A proper null pointer will arrive later as the keyword `zero`.
 
@@ -277,7 +279,7 @@ NASM syntax. Register clobbers are not fully analyzed.
 
 | Category | Functions |
 |----------|-----------|
-| I/O | `print`, `print_int`, `print_char`, `input`, `input_int` |
+| I/O | `print`, `print_int`, `print_float`, `print_char`, `input`, `input_int` |
 | Numbers | `abs`, `min`, `max`, `rand`, `len` |
 | Strings | `strlen`, `strcmp`, `strcpy`, `strcat`, `strbuf` |
 
@@ -328,6 +330,7 @@ file.rmx:4:5: error (r3): type mismatch in assignment: cannot assign 'string' to
 src/           # compiler sources
 └── runtime/   # runtime support
 examples/      # sample programs
+assets/        # logo and pipeline diagrams
 Makefile
 build.sh
 LanguageGuide.md
@@ -337,8 +340,8 @@ README.md
 ## Documentation
 
 - [LanguageGuide.md](LanguageGuide.md) — syntax and semantics
+- [WikiBooks (RU)](https://ru.wikibooks.org/wiki/RMox)
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
-```
