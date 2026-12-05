@@ -2,7 +2,7 @@ CC       ?= gcc
 CFLAGS   ?= -Wall -Wextra -std=c11 -Wno-format-truncation -I src -I src/runtime -g
 LDFLAGS  ?=
 
-SRC = src/main.c src/lexer.c src/parser.c src/checker.c src/semantic.c src/ir.c \
+SRC = src/main.c src/lexer.c src/parser.c src/checker.c src/semantic.c src/ir.c src/float.c \
       src/runtime/runtime.c src/runtime/dict.c src/runtime/panic.c
 OBJ = $(SRC:.c=.o)
 
