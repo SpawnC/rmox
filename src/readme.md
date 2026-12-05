@@ -6,9 +6,11 @@ The /src folder is where all the main source code for the compiler is located
 - `parser.c`
 - `ir.c`
 - `checker.c`
+- `float.c`
 - `lexer.c`
 - `semantic.c`
 - `ir.h`
+- `float.h`
 - `compiler.h`
 ## and src/runtime/
 
