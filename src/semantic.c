@@ -9,27 +9,78 @@ Type *type_new(TypeKind kind) {
     return t;
 }
 
+static int is_voidptr_type(Type *t) {
+    return t && t->kind == TYPE_PTR && t->base && t->base->kind == TYPE_VOID;
+}
+
+static int is_func_ptr_type(Type *t) {
+    return t && t->kind == TYPE_PTR && t->base && t->base->kind == TYPE_FUNC;
+}
+
 bool type_equal(Type *a, Type *b) {
     if (!a || !b) return false;
 
     if ((a->kind == TYPE_ENUM && b->kind == TYPE_INT) ||
         (a->kind == TYPE_INT && b->kind == TYPE_ENUM))
         return true;
+
+    /* any / voidptr are compatible with each other */
+    if (is_voidptr_type(a) && is_voidptr_type(b))
+        return true;
+
     if (a->kind != b->kind) return false;
     switch (a->kind) {
         case TYPE_PTR:
-            return true;
-        case TYPE_ARRAY:
+            if (is_voidptr_type(a) || is_voidptr_type(b))
+                return true;
+            if (!a->base || !b->base) return a->base == b->base;
             return type_equal(a->base, b->base);
+        case TYPE_ARRAY:
+            return type_equal(a->base, b->base) && a->array_size == b->array_size;
         case TYPE_DICT:
             return type_equal(a->key_type, b->key_type) &&
                    type_equal(a->val_type, b->val_type);
+        case TYPE_FUNC: {
+            if (!type_equal(a->return_type ? a->return_type : type_new(TYPE_VOID),
+                            b->return_type ? b->return_type : type_new(TYPE_VOID)))
+                return false;
+            if (a->param_count != b->param_count) return false;
+            for (int i = 0; i < a->param_count; i++) {
+                if (!type_equal(a->param_types[i], b->param_types[i]))
+                    return false;
+            }
+            return true;
+        }
+        case TYPE_STRUCT:
+        case TYPE_ENUM:
+            if (a->name && b->name) return strcmp(a->name, b->name) == 0;
+            return true;
         default:
             return true;
     }
 }
 
+/* Assignment compatibility: func decays to matching func ptr; any/voidptr <-> any ptr */
+static int type_assignable(Type *dst, Type *src) {
+    if (!dst || !src) return 0;
+    if (type_equal(dst, src)) return 1;
+    /* function value -> function pointer of same signature */
+    if (is_func_ptr_type(dst) && src->kind == TYPE_FUNC)
+        return type_equal(dst->base, src);
+    if (is_func_ptr_type(src) && dst->kind == TYPE_FUNC)
+        return type_equal(src->base, dst);
+    /* any / voidptr accepts any pointer; any pointer accepts voidptr with care */
+    if (is_voidptr_type(dst) && src->kind == TYPE_PTR) return 1;
+    if (is_voidptr_type(src) && dst->kind == TYPE_PTR) return 1;
+    /* null/voidptr can initialize int (as 0) */
+    if (is_voidptr_type(src) && (dst->kind == TYPE_INT || dst->kind == TYPE_BOOL || dst->kind == TYPE_CHAR))
+        return 1;
+    /* float/int handled elsewhere */
+    return 0;
+}
+
 const char *type_name(Type *t) {
+    static char buf[512];
     if (!t) return "<null>";
     switch (t->kind) {
         case TYPE_VOID:   return "void";
@@ -39,12 +90,59 @@ const char *type_name(Type *t) {
         case TYPE_CHAR:   return "char";
         case TYPE_BOOL:   return "bool";
         case TYPE_STRING: return "string";
-        case TYPE_PTR:    return "ptr";
-        case TYPE_ARRAY:  return "array";
+        case TYPE_PTR: {
+            if (t->name && (strcmp(t->name, "any") == 0 || strcmp(t->name, "voidptr") == 0))
+                return t->name;
+            if (t->base && t->base->kind == TYPE_FUNC) {
+                /* ptr[func(...)->T] */
+                Type *f = t->base;
+                char inner[400];
+                int n = 0;
+                n += snprintf(inner + n, sizeof(inner) - (size_t)n, "func(");
+                for (int i = 0; i < f->param_count; i++) {
+                    if (i) n += snprintf(inner + n, sizeof(inner) - (size_t)n, ", ");
+                    n += snprintf(inner + n, sizeof(inner) - (size_t)n, "%s",
+                                  type_name(f->param_types[i]));
+                }
+                n += snprintf(inner + n, sizeof(inner) - (size_t)n, ")");
+                if (f->return_type && f->return_type->kind != TYPE_VOID)
+                    n += snprintf(inner + n, sizeof(inner) - (size_t)n, " -> %s",
+                                  type_name(f->return_type));
+                snprintf(buf, sizeof(buf), "ptr[%s]", inner);
+                return buf;
+            }
+            if (t->base) {
+                snprintf(buf, sizeof(buf), "ptr[%s]", type_name(t->base));
+                return buf;
+            }
+            return "ptr";
+        }
+        case TYPE_ARRAY: {
+            if (t->array_size > 0)
+                snprintf(buf, sizeof(buf), "array %s [%d]",
+                         t->base ? type_name(t->base) : "?", t->array_size);
+            else
+                snprintf(buf, sizeof(buf), "array %s",
+                         t->base ? type_name(t->base) : "?");
+            return buf;
+        }
         case TYPE_STRUCT: return t->name ? t->name : "struct";
         case TYPE_ENUM:   return t->name ? t->name : "enum";
         case TYPE_DICT:   return "dict";
-        case TYPE_FUNC:   return "func";
+        case TYPE_FUNC: {
+            int n = 0;
+            n += snprintf(buf + n, sizeof(buf) - (size_t)n, "func(");
+            for (int i = 0; i < t->param_count; i++) {
+                if (i) n += snprintf(buf + n, sizeof(buf) - (size_t)n, ", ");
+                n += snprintf(buf + n, sizeof(buf) - (size_t)n, "%s",
+                              type_name(t->param_types[i]));
+            }
+            n += snprintf(buf + n, sizeof(buf) - (size_t)n, ")");
+            if (t->return_type && t->return_type->kind != TYPE_VOID)
+                snprintf(buf + n, sizeof(buf) - (size_t)n, " -> %s",
+                         type_name(t->return_type));
+            return buf;
+        }
         case TYPE_AUTO:   return "auto";
         case TYPE_ERROR:  return "<error>";
     }
@@ -150,6 +248,7 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             return node->type;
         case AST_NULL:
             node->type = type_new(TYPE_PTR);
+            node->type->base = type_new(TYPE_VOID);  /* voidptr / null */
             return node->type;
 
         case AST_STRUCT_LIT:
@@ -253,7 +352,13 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                                        node->as.binary.left);
             if (node->as.binary.op == TOK_AMP) {
                 Type *p = type_new(TYPE_PTR);
-                p->base = t;
+                /* &func -> ptr[func signature] */
+                if (t && t->kind == TYPE_FUNC)
+                    p->base = t;
+                else if (t && t->kind == TYPE_ARRAY && t->base)
+                    p->base = t->base;  /* &array decays to ptr to element */
+                else
+                    p->base = t;
                 node->type = p;
                 return p;
             }
@@ -315,6 +420,30 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             }
 
 
+            /* call through function pointer: ptr[func(...)] */
+            if (callee_t && callee_t->kind == TYPE_PTR && callee_t->base &&
+                callee_t->base->kind == TYPE_FUNC) {
+                Type *ft = callee_t->base;
+                if (node->as.call.arg_count != ft->param_count) {
+                    diag_error(c, node, "r3",
+                        "function pointer call expects %d argument(s), got %d",
+                        ft->param_count, node->as.call.arg_count);
+                } else {
+                    for (int i = 0; i < ft->param_count; i++) {
+                        Type *at = node->as.call.args[i] ? node->as.call.args[i]->type : NULL;
+                        if (at && ft->param_types[i] &&
+                            !type_equal(at, ft->param_types[i]) &&
+                            !type_assignable(ft->param_types[i], at)) {
+                            diag_error(c, node, "r3",
+                                "argument %d type mismatch: expected '%s', got '%s'",
+                                i + 1, type_name(ft->param_types[i]), type_name(at));
+                        }
+                    }
+                }
+                node->type = ft->return_type ? ft->return_type : type_new(TYPE_VOID);
+                return node->type;
+            }
+
             if (callee_t && callee_t->kind == TYPE_FUNC && callee_t->return_type)
                 node->type = callee_t->return_type;
             else
@@ -330,7 +459,7 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                 int vf = vt && (vt->kind == TYPE_FLOAT || vt->kind == TYPE_DOUBLE);
                 int ti = tt && (tt->kind == TYPE_INT || tt->kind == TYPE_CHAR || tt->kind == TYPE_BOOL);
                 int vi = vt && (vt->kind == TYPE_INT || vt->kind == TYPE_CHAR || vt->kind == TYPE_BOOL);
-                if (!((tf && vi) || (ti && vf) || (tf && vf))) {
+                if (!((tf && vi) || (ti && vf) || (tf && vf)) && !type_assignable(tt, vt)) {
                     diag_error(c, node, "r3",
                         "type mismatch in assignment: cannot assign '%s' to '%s'",
                         type_name(vt), type_name(tt));
@@ -438,8 +567,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                     int ti = (ty->kind == TYPE_INT || ty->kind == TYPE_CHAR || ty->kind == TYPE_BOOL);
                     int ii = (it->kind == TYPE_INT || it->kind == TYPE_CHAR || it->kind == TYPE_BOOL);
                     int numeric_ok = (tf && ii) || (ti && iff) || (tf && iff);
-                    if (!numeric_ok &&
-                        ty->kind != TYPE_PTR && it->kind != TYPE_PTR &&
+                    if (!numeric_ok && !type_assignable(ty, it) &&
                         ty->kind != TYPE_STRUCT && it->kind != TYPE_STRUCT) {
                         diag_error(c, node, "r3",
                             "initializer type mismatch: expected '%s', got '%s'",
@@ -698,7 +826,9 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
         symtab_insert(c, &c->symbols, "strcpy", SYM_FUNC, fn_void, NULL);
         symtab_insert(c, &c->symbols, "strcat", SYM_FUNC, fn_void, NULL);
         Type *fn_p = type_new(TYPE_FUNC);
-        fn_p->return_type = type_new(TYPE_PTR);
+        Type *vp = type_new(TYPE_PTR);
+        vp->base = type_new(TYPE_VOID);
+        fn_p->return_type = vp;
 
         symtab_insert(c, &c->symbols, "strbuf", SYM_FUNC, fn_p, NULL);
     }
