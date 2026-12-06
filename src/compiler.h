@@ -1,6 +1,7 @@
 //compiler.h
 #ifndef RMOX_COMPILER_H
 #define RMOX_COMPILER_H
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,9 +9,11 @@
 #include <stdbool.h>
 #include <ctype.h>
 #include <stdarg.h>
+
 #define RMOX_VERSION_MAJOR 1
-#define RMOX_VERSION_MINOR 3
-#define RMOX_VERSION_STRING "1.5"
+#define RMOX_VERSION_MINOR 6
+#define RMOX_VERSION_STRING "1.6"
+
 
 typedef enum {
 
@@ -91,6 +94,8 @@ typedef enum {
     TOK_BOOL,
     TOK_VOID,
     TOK_STRING,
+    TOK_ANY,
+    TOK_VOIDPTR,
 
 
     TOK_LPAREN,
