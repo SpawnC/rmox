@@ -1,6 +1,8 @@
-//lexer.case
+//lexer.c
 #include "compiler.h"
 #include <errno.h>
+
+
 typedef struct { const char *name; TokenType type; } Keyword;
 
 static const Keyword keywords[] = {
@@ -28,6 +30,7 @@ static const Keyword keywords[] = {
     {"int", TOK_INT}, {"double", TOK_DOUBLE}, {"float", TOK_FLOAT},
     {"char", TOK_CHAR}, {"bool", TOK_BOOL}, {"void", TOK_VOID},
     {"string", TOK_STRING},
+    {"any", TOK_ANY}, {"voidptr", TOK_VOIDPTR},
 };
 
 static TokenType lookup_keyword(const char *s, int len) {
@@ -38,6 +41,7 @@ static TokenType lookup_keyword(const char *s, int len) {
     }
     return TOK_IDENT;
 }
+
 
 static bool at_end(Compiler *c) {
     return (size_t)(c->current - c->source) >= c->source_len;
@@ -82,6 +86,7 @@ static Token error_token(Compiler *c, int line, int col, const char *fmt, const 
     return t;
 }
 
+
 static void skip_trivia(Compiler *c) {
     for (;;) {
         char ch = peek(c);
@@ -96,7 +101,7 @@ static void skip_trivia(Compiler *c) {
             memset(&t, 0, sizeof t);
             t.line = c->line; t.col = c->col;
             advance(c); advance(c);
-            int depth = 1;                       
+            int depth = 1;
             while (!at_end(c) && depth > 0) {
                 if (peek(c) == '/' && peek_next(c) == '*')      { advance(c); advance(c); depth++; }
                 else if (peek(c) == '*' && peek_next(c) == '/') { advance(c); advance(c); depth--; }
@@ -109,6 +114,7 @@ static void skip_trivia(Compiler *c) {
     }
 }
 
+
 static int escape_value(char e) {
     switch (e) {
         case 'n': return '\n';  case 't': return '\t';  case 'r': return '\r';
@@ -119,7 +125,9 @@ static int escape_value(char e) {
     }
 }
 
+
 static Token string_literal(Compiler *c, int line, int col) {
+
     const char *body = c->current;
     while (!at_end(c) && peek(c) != '"') {
         if (peek(c) == '\n')
@@ -149,6 +157,7 @@ static Token string_literal(Compiler *c, int line, int col) {
 }
 
 static Token char_literal(Compiler *c, int line, int col) {
+
     if (at_end(c) || peek(c) == '\n' || peek(c) == '\'')
         return error_token(c, line, col, "empty or unterminated character literal", NULL);
 
@@ -175,6 +184,7 @@ static Token char_literal(Compiler *c, int line, int col) {
 }
 
 static Token number_literal(Compiler *c, int line, int col) {
+
     int base = 10;
     bool is_float = false;
 
@@ -201,14 +211,14 @@ static Token number_literal(Compiler *c, int line, int col) {
             if (isdigit((unsigned char)n1) ||
                 ((n1 == '+' || n1 == '-') && isdigit((unsigned char)n2))) {
                 is_float = true;
-                advance(c);                    // e
+                advance(c);
                 if (peek(c) == '+' || peek(c) == '-') advance(c);
                 while (isdigit((unsigned char)peek(c))) advance(c);
             }
         }
     }
 
-    if (is_ident_char(peek(c))) {               // 12abc, 0xZZ ...
+    if (is_ident_char(peek(c))) {
         while (is_ident_char(peek(c))) advance(c);
         return error_token(c, line, col, "invalid suffix on numeric literal", NULL);
     }
@@ -237,10 +247,12 @@ static Token number_literal(Compiler *c, int line, int col) {
     return t;
 }
 
+
 void lexer_init(Compiler *c, const char *filename, const char *source) {
     c->filename   = filename;
     c->source     = source;
     c->source_len = strlen(source);
+
     if (c->source_len >= 3 &&
         (unsigned char)source[0] == 0xEF && (unsigned char)source[1] == 0xBB &&
         (unsigned char)source[2] == 0xBF) {
@@ -269,6 +281,7 @@ Token lexer_next(Compiler *c) {
         while (is_ident_char(peek(c))) advance(c);
         Token t = make_token(c, TOK_IDENT, line, col);
         t.type = lookup_keyword(t.start, t.length);
+
         if (t.type == TOK_IDENT && t.length == 4) {
             char a = t.start[0], b = t.start[1], c0 = t.start[2], d = t.start[3];
             int looks_null =
@@ -279,7 +292,7 @@ Token lexer_next(Compiler *c) {
             int is_keyword_null = (a == 'n' && b == 'u' && c0 == 'l' && d == 'l');
             if (looks_null && !is_keyword_null) {
                 return error_token(c, line, col,
-                    "moral error (r5) It's not 1972 anymore",
+                    "moral error (r5): What kind of nonsense is that? It's not 1972 anymore",
                     NULL);
             }
         }
@@ -336,7 +349,7 @@ Token lexer_next(Compiler *c) {
     return error_token(c, line, col, "unexpected character '%s'", buf);
 }
 
-//names
+
 const char *token_type_name(TokenType t) {
     switch (t) {
         case TOK_EOF: return "TOK_EOF";
@@ -412,6 +425,8 @@ const char *token_type_name(TokenType t) {
         case TOK_BOOL: return "TOK_BOOL";
         case TOK_VOID: return "TOK_VOID";
         case TOK_STRING: return "TOK_STRING";
+        case TOK_ANY: return "TOK_ANY";
+        case TOK_VOIDPTR: return "TOK_VOIDPTR";
         case TOK_LPAREN: return "TOK_LPAREN";
         case TOK_RPAREN: return "TOK_RPAREN";
         case TOK_LBRACE: return "TOK_LBRACE";
