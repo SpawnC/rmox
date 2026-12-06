@@ -8,9 +8,9 @@
 
 is a statically typed systems language for Linux x86-64
 
-The compiler is written in C (C11). It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
+The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
-Current release: **1.5**
+Current release: **1.6**
 
 ## Features
 
@@ -28,14 +28,16 @@ Current release: **1.5**
 - Shift operators `<<` `>>`
 - Compile-time `len` for fixed arrays
 - `float` type, IEEE754 arithmetic, `print_float`
+- Typed function pointers `ptr[func(T...) -> R]`
+- Human-readable untyped pointers `any` / `voidptr`
 
 ## In development
 
 | Version | Planned |
 |---------|---------|
-| **1.6** | function pointers, human-readable `any` / `voidptr` |
 | **1.7** | split `ir.c` into `src/ir/` |
 | **1.8** | `zero` keyword, richer diagnostics |
+| **1.9** | array pointers, real async |
 
 ## Requirements
 
@@ -105,7 +107,9 @@ var string message = "Hello";
 | `void` | return type only |
 | `ptr[T]` | pointer to `T` |
 | `array T [N]` | fixed array of `N` elements |
-| `float` | IEEE754 64-bit floating point |
+| `float` | IEEE754 single-precision float |
+| `any` / `voidptr` | untyped pointer (compatible with any `ptr[T]`) |
+| `ptr[func(...)->T]` | typed function pointer |
 
 Structs and enums are user-defined. C-style `NULL` / `null` is rejected with a moral error. A proper null pointer will arrive later as the keyword `zero`.
 
