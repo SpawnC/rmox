@@ -3,7 +3,6 @@
 #include "rmox_float.h"
 #include <stdarg.h>
 
-
 static void mod_init(IrModule *m) {
     memset(m, 0, sizeof(*m));
 }
@@ -407,6 +406,12 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 func_emit(f, IR_IMM, r, -1, -1, ev, NULL);
                 return r;
             }
+            /* bare function name used as value → address of function */
+            if (node->type && node->type->kind == TYPE_FUNC && node->as.name) {
+                int r = new_vreg(f);
+                func_emit(f, IR_LEA_FUNC, r, -1, -1, 0, node->as.name);
+                return r;
+            }
             return local_get(f, node->as.name);
         }
         case AST_SIZEOF: {
@@ -694,6 +699,12 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             AstNode *operand = node->as.binary.left ? node->as.binary.left : node->as.binary.right;
 
             if (node->as.binary.op == TOK_AMP && operand && operand->kind == AST_IDENT) {
+                /* &function → function address */
+                if (operand->type && operand->type->kind == TYPE_FUNC && operand->as.name) {
+                    int r = new_vreg(f);
+                    func_emit(f, IR_LEA_FUNC, r, -1, -1, 0, operand->as.name);
+                    return r;
+                }
                 int abase = 0, alen = 0;
                 int lv;
                 if (array_find(operand->as.name, &abase, &alen))
@@ -932,7 +943,15 @@ static int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 func_emit(f, IR_ARG, -1, ar, -1, abi++, NULL);
             }
             int dst = new_vreg(f);
-            func_emit(f, IR_CALL, dst, -1, -1, abi, fname);
+            /* indirect call through function pointer */
+            Type *ct = node->as.call.callee ? node->as.call.callee->type : NULL;
+            int is_fptr = ct && ct->kind == TYPE_PTR && ct->base && ct->base->kind == TYPE_FUNC;
+            if (is_fptr || (node->as.call.callee && node->as.call.callee->kind != AST_IDENT)) {
+                int fp = lower_expr(c, m, f, node->as.call.callee);
+                func_emit(f, IR_CALL_INDIRECT, dst, fp, -1, abi, NULL);
+            } else {
+                func_emit(f, IR_CALL, dst, -1, -1, abi, fname);
+            }
             return dst;
         }
         case AST_OR_HANDLER: {
@@ -1728,7 +1747,8 @@ static int ir_defs_v(IrInst *in, int v) {
         case IR_DIV: case IR_MOD: case IR_SHL: case IR_SHR: case IR_NEG: case IR_NOT:
         case IR_CMPEQ: case IR_CMPNE: case IR_CMPLT: case IR_CMPLE:
         case IR_CMPGT: case IR_CMPGE: case IR_AND: case IR_OR:
-        case IR_LEA_STR: case IR_LEA_LOCAL: case IR_LOAD: case IR_CALL:
+        case IR_LEA_STR: case IR_LEA_LOCAL: case IR_LEA_FUNC: case IR_LOAD: case IR_CALL:
+        case IR_CALL_INDIRECT:
         case IR_FIMM: case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV:
         case IR_FNEG: case IR_FCMPEQ: case IR_FCMPNE: case IR_FCMPLT:
         case IR_FCMPLE: case IR_FCMPGT: case IR_FCMPGE: case IR_I2F: case IR_F2I:
@@ -2458,6 +2478,63 @@ static void emit_func(FILE *out, IrFunc *f) {
                         emitf(out, "    mov %s, rax", ra_names[ra[in->dst]]);
                 }
                 rax_v = in->dst;
+                break;
+            }
+            case IR_LEA_FUNC: {
+                const char *fn = in->name ? in->name : "unknown";
+                emitf(out, "    lea rax, [rel %s]", fn);
+                if (in->dst >= 0) {
+                    emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
+                    if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
+                        emitf(out, "    mov %s, rax", ra_names[ra[in->dst]]);
+                }
+                rax_v = in->dst;
+                break;
+            }
+            case IR_CALL_INDIRECT: {
+                /* args already set up via IR_ARG; callee address in vreg a */
+                static const char *regs[] = {"rdi","rsi","rdx","rcx","r8","r9"};
+                /* arg_buf filled by preceding IR_ARGs in emit loop — same as IR_CALL */
+                if (arg_n == 0)
+                    emitf(out, "    xor rdi, rdi");
+                for (int a = 0; a < arg_n && a < 6; a++) {
+                    if (a == 0 && rax_v == arg_buf[a])
+                        emitf(out, "    mov rdi, rax");
+                    else
+                        ra_load(out, ra, arg_buf[a], regs[a]);
+                }
+                /* load callee last so args are not clobbered */
+                if (in->a >= 0) {
+                    if (rax_v != in->a)
+                        ra_load(out, ra, in->a, "rax");
+                } else {
+                    emitf(out, "    xor rax, rax");
+                }
+                /* spill caller-saved that are live across call */
+                if (ra && ra_start && ra_end) {
+                    for (int v = 0; v < f->n_vregs; v++) {
+                        int r = ra[v];
+                        if (r >= 0 && r < RA_NCALLER &&
+                            ra_start[v] >= 0 && ra_start[v] < i && ra_end[v] > i)
+                            emitf(out, "    mov [rbp%d], %s", slot_off(v), ra_names[r]);
+                    }
+                }
+                emitf(out, "    call rax");
+                if (ra && ra_start && ra_end) {
+                    for (int v = 0; v < f->n_vregs; v++) {
+                        int r = ra[v];
+                        if (r >= 0 && r < RA_NCALLER && v != in->dst &&
+                            ra_start[v] >= 0 && ra_start[v] < i && ra_end[v] > i)
+                            emitf(out, "    mov %s, [rbp%d]", ra_names[r], slot_off(v));
+                    }
+                }
+                if (in->dst >= 0) {
+                    emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
+                    if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
+                        emitf(out, "    mov %s, rax", ra_names[ra[in->dst]]);
+                }
+                rax_v = in->dst;
+                arg_n = 0;
                 break;
             }
             default:
