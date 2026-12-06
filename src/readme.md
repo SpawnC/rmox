@@ -14,7 +14,7 @@ The `/src` folder holds the entire compiler source. Everything that turns `.rmx`
 
 ## Floating point
 
-- `float.c` / `float.h` — float type support, float IR ops, conversion helpers, `print_float` runtime glue
+- `rmox_float.c` / `rmox_float.h` — float type support, float IR ops, conversion helpers, `print_float` runtime glue
 
 ## Runtime (`src/runtime/`)
 
