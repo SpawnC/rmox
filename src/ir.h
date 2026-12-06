@@ -35,6 +35,8 @@ typedef enum {
     IR_JZ,
     IR_JNZ,
     IR_CALL,
+    IR_CALL_INDIRECT,
+    IR_LEA_FUNC,
     IR_ARG,
     IR_RET,
     IR_YIELD,
