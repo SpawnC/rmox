@@ -116,12 +116,14 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     const char *cn = (call->as.call.callee && call->as.call.callee->kind == AST_IDENT)
                         ? call->as.call.callee->as.name : NULL;
                     int n = call->as.call.arg_count;
-                    for (int ai = 0; ai < n; ai++) {
-                        int ar = lower_expr(c, m, f, call->as.call.args[ai]);
-                        func_emit(f, IR_ARG, -1, ar, -1, ai, NULL);
-                    }
+                    int cargs[16];
+                    int cnargs = n < 16 ? n : 16;
+                    for (int ai = 0; ai < cnargs; ai++)
+                        cargs[ai] = lower_expr(c, m, f, call->as.call.args[ai]);
+                    for (int ai = 0; ai < cnargs; ai++)
+                        func_emit(f, IR_ARG, -1, cargs[ai], -1, ai, NULL);
                     int dst = new_vreg(f);
-                    func_emit(f, IR_CALL, dst, -1, -1, n, cn ? cn : "unknown");
+                    func_emit(f, IR_CALL, dst, -1, -1, cnargs, cn ? cn : "unknown");
                     ensure_struct_fields(f, node->as.var_decl.name, type_name);
                     int ti = type_layout_find(type_name);
                     if (ti >= 0 && tl_nfields[ti] > 0) {
@@ -155,13 +157,14 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     const char *cn = (call->as.call.callee && call->as.call.callee->kind == AST_IDENT)
                         ? call->as.call.callee->as.name : NULL;
                     int n = call->as.call.arg_count;
-                    for (int ai = 0; ai < n; ai++) {
-                        AstNode *arg = call->as.call.args[ai];
-                        int ar = lower_expr(c, m, f, arg);
-                        func_emit(f, IR_ARG, -1, ar, -1, ai, NULL);
-                    }
+                    int cargs[16];
+                    int cnargs = n < 16 ? n : 16;
+                    for (int ai = 0; ai < cnargs; ai++)
+                        cargs[ai] = lower_expr(c, m, f, call->as.call.args[ai]);
+                    for (int ai = 0; ai < cnargs; ai++)
+                        func_emit(f, IR_ARG, -1, cargs[ai], -1, ai, NULL);
                     int dst = new_vreg(f);
-                    func_emit(f, IR_CALL, dst, -1, -1, n, cn ? cn : "unknown");
+                    func_emit(f, IR_CALL, dst, -1, -1, cnargs, cn ? cn : "unknown");
                     ensure_struct_fields(f, node->as.var_decl.name, type_name);
                     int ti2 = type_layout_find(type_name);
                     if (ti2 >= 0 && tl_nfields[ti2] > 0) {
@@ -650,5 +653,3 @@ bool ir_compile(Compiler *c, AstNode *program, const char *out_path) {
     ir_module_free(&mod);
     return ok;
 }
-
-
