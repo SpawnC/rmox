@@ -1,0 +1,20 @@
+struct Point {
+    int x;
+    int y;
+}
+
+struct Line {
+    Point a;
+    Point b;
+}
+
+func main() {
+    var Line L = { {6, 6}, {23, 12} };
+    print_int(L.a.x);
+    print(" ");
+    print_int(L.b.y);
+    print(" ");
+    print_int(L.b.x - L.a.x);
+    print("\n");
+    return 0;
+}

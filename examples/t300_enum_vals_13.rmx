@@ -1,0 +1,25 @@
+enum En13 {
+    E13_0,
+    E13_1,
+    E13_2 = 18,
+    E13_3 = 20,
+    E13_4 = 25,
+    E13_5 = 31
+}
+
+func main() {
+    print_int(E13_0);
+    print(" ");
+    print_int(E13_1);
+    print(" ");
+    print_int(E13_2);
+    print(" ");
+    print_int(E13_3);
+    print(" ");
+    print_int(E13_4);
+    print(" ");
+    print_int(E13_5);
+    print(" ");
+    print("\n");
+    return 0;
+}

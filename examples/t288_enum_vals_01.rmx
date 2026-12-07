@@ -1,0 +1,19 @@
+enum En1 {
+    E1_0,
+    E1_1,
+    E1_2,
+    E1_3
+}
+
+func main() {
+    print_int(E1_0);
+    print(" ");
+    print_int(E1_1);
+    print(" ");
+    print_int(E1_2);
+    print(" ");
+    print_int(E1_3);
+    print(" ");
+    print("\n");
+    return 0;
+}

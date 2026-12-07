@@ -1,0 +1,18 @@
+func main() {
+    var array int [6] a = {98, 37, 13, 27, 21, 12};
+    for (var int i = 0; i < 6; i++) {
+        for (var int j = 0; j < 6 - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                var int t = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+            }
+        }
+    }
+    for (var int x in a) {
+        print_int(x);
+        print(" ");
+    }
+    print("\n");
+    return 0;
+}

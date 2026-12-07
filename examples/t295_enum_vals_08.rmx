@@ -1,0 +1,16 @@
+enum En8 {
+    E8_0 = 19,
+    E8_1 = 40,
+    E8_2
+}
+
+func main() {
+    print_int(E8_0);
+    print(" ");
+    print_int(E8_1);
+    print(" ");
+    print_int(E8_2);
+    print(" ");
+    print("\n");
+    return 0;
+}

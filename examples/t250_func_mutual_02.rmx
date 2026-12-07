@@ -1,0 +1,16 @@
+func int is_ev(int n) {
+    if (n == 0) { return 1; }
+    return is_od(n - 1);
+}
+func int is_od(int n) {
+    if (n == 0) { return 0; }
+    return is_ev(n - 1);
+}
+
+func main() {
+    print_int(is_ev(4));
+    print(" ");
+    print_int(is_od(4));
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,9 @@
+func int sum8(int a, int b, int c, int d, int e, int f, int g, int h) {
+    return a + 2 * b + 3 * c + d - e + f * g + h;
+}
+
+func main() {
+    print_int(sum8(1, 16, 11, 20, 20, 11, 11, 10));
+    print("\n");
+    return 0;
+}

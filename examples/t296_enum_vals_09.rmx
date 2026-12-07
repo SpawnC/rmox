@@ -1,0 +1,22 @@
+enum En9 {
+    E9_0,
+    E9_1 = 13,
+    E9_2,
+    E9_3 = 32,
+    E9_4
+}
+
+func main() {
+    print_int(E9_0);
+    print(" ");
+    print_int(E9_1);
+    print(" ");
+    print_int(E9_2);
+    print(" ");
+    print_int(E9_3);
+    print(" ");
+    print_int(E9_4);
+    print(" ");
+    print("\n");
+    return 0;
+}

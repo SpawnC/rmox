@@ -1,0 +1,10 @@
+func int gcd(int a, int b) {
+    if (b == 0) { return a; }
+    return gcd(b, a % b);
+}
+
+func main() {
+    print_int(gcd(161, 38));
+    print("\n");
+    return 0;
+}

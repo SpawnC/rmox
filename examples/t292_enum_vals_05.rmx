@@ -1,0 +1,16 @@
+enum En5 {
+    E5_0 = 20,
+    E5_1 = 37,
+    E5_2 = 51
+}
+
+func main() {
+    print_int(E5_0);
+    print(" ");
+    print_int(E5_1);
+    print(" ");
+    print_int(E5_2);
+    print(" ");
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,22 @@
+enum En0 {
+    E0_0 = 16,
+    E0_1,
+    E0_2,
+    E0_3 = 22,
+    E0_4
+}
+
+func main() {
+    print_int(E0_0);
+    print(" ");
+    print_int(E0_1);
+    print(" ");
+    print_int(E0_2);
+    print(" ");
+    print_int(E0_3);
+    print(" ");
+    print_int(E0_4);
+    print(" ");
+    print("\n");
+    return 0;
+}

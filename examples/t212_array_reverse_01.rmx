@@ -1,0 +1,13 @@
+func main() {
+    var array int [4] a = {11, 18, 8, 17};
+    var array int [4] b = {0, 0, 0, 0};
+    for (var int i = 0; i < 4; i++) {
+        b[i] = a[4 - 1 - i];
+    }
+    for (var int x in b) {
+        print_int(x);
+        print(" ");
+    }
+    print("\n");
+    return 0;
+}

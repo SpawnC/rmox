@@ -1,0 +1,19 @@
+enum En7 {
+    E7_0,
+    E7_1,
+    E7_2,
+    E7_3 = 7
+}
+
+func main() {
+    print_int(E7_0);
+    print(" ");
+    print_int(E7_1);
+    print(" ");
+    print_int(E7_2);
+    print(" ");
+    print_int(E7_3);
+    print(" ");
+    print("\n");
+    return 0;
+}

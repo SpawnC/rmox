@@ -1,0 +1,19 @@
+enum En11 {
+    E11_0,
+    E11_1,
+    E11_2,
+    E11_3 = 15
+}
+
+func main() {
+    print_int(E11_0);
+    print(" ");
+    print_int(E11_1);
+    print(" ");
+    print_int(E11_2);
+    print(" ");
+    print_int(E11_3);
+    print(" ");
+    print("\n");
+    return 0;
+}

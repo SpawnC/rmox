@@ -1,0 +1,19 @@
+enum En10 {
+    E10_0 = 14,
+    E10_1,
+    E10_2 = 26,
+    E10_3 = 39
+}
+
+func main() {
+    print_int(E10_0);
+    print(" ");
+    print_int(E10_1);
+    print(" ");
+    print_int(E10_2);
+    print(" ");
+    print_int(E10_3);
+    print(" ");
+    print("\n");
+    return 0;
+}

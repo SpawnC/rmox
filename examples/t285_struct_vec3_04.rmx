@@ -1,0 +1,18 @@
+struct Vec3 {
+    int x;
+    int y;
+    int z;
+}
+
+func Vec3 mk() {
+    return {7, 13, 8};
+}
+
+func main() {
+    var Vec3 a = mk();
+    print_int(a.x + a.y + a.z);
+    print(" ");
+    print_int(mk().y);
+    print("\n");
+    return 0;
+}

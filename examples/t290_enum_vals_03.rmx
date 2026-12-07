@@ -1,0 +1,19 @@
+enum En3 {
+    E3_0 = 12,
+    E3_1,
+    E3_2,
+    E3_3
+}
+
+func main() {
+    print_int(E3_0);
+    print(" ");
+    print_int(E3_1);
+    print(" ");
+    print_int(E3_2);
+    print(" ");
+    print_int(E3_3);
+    print(" ");
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,23 @@
+struct Point {
+    int x;
+    int y;
+}
+
+func Point mk(int a, int b) {
+    var Point p = {a, b};
+    return p;
+}
+
+func int dot(Point a, Point b) {
+    return a.x * b.x + a.y * b.y;
+}
+
+func main() {
+    var Point u = mk(30, 26);
+    var Point v = mk(26, 30);
+    print_int(dot(u, v));
+    print(" ");
+    print_int(mk(1, 2).y);
+    print("\n");
+    return 0;
+}

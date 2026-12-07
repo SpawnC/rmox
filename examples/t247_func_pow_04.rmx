@@ -1,0 +1,11 @@
+func int power(int b, int e) {
+    var int r = 1;
+    for (var int i = 0; i < e; i++) { r *= b; }
+    return r;
+}
+
+func main() {
+    print_int(power(3, 8));
+    print("\n");
+    return 0;
+}
