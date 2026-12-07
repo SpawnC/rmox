@@ -1,4 +1,4 @@
-//* backend unit
+//backend/lower_stmt.c
 #include "../compiler.h"
 #include "../ir.h"
 #include "../rmox_float.h"
