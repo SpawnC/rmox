@@ -1,0 +1,10 @@
+func main() {
+    var float a = 4.75;
+    var float b = 5.5;
+    if (a < b) { print("lt "); }
+    if (a > b) { print("gt "); }
+    if (a <= b) { print("le "); }
+    if (a >= b) { print("ge "); }
+    print("\n");
+    return 0;
+}

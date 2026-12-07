@@ -1,0 +1,10 @@
+func main() {
+    for (var int i = 0; i < 7; i++) {
+        print_char(66 + i);
+    }
+    print_char(10);
+    var char c = 'B';
+    print_int(c);
+    print("\n");
+    return 0;
+}

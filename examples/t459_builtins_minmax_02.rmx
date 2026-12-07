@@ -1,0 +1,9 @@
+func main() {
+    print_int(abs(50));
+    print(" ");
+    print_int(min(50, 29));
+    print(" ");
+    print_int(max(50, 29));
+    print("\n");
+    return 0;
+}

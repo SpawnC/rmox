@@ -1,0 +1,7 @@
+func main() {
+    print_int(0xA3);
+    print(" ");
+    print_int(0xa3 + 1);
+    print("\n");
+    return 0;
+}

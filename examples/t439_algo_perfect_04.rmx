@@ -1,0 +1,14 @@
+func main() {
+    for (var int n = 2; n < 166; n++) {
+        var int s = 0;
+        for (var int d = 1; d < n; d++) {
+            if (n % d == 0) { s += d; }
+        }
+        if (s == n) {
+            print_int(n);
+            print(" ");
+        }
+    }
+    print("\n");
+    return 0;
+}

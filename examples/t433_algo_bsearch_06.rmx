@@ -1,0 +1,15 @@
+func main() {
+    var array int [16] a = {9, 12, 20, 22, 28, 34, 38, 46, 47, 48, 68, 79, 88, 92, 93, 98};
+    var int lo = 0;
+    var int hi = 16 - 1;
+    var int res = 0 - 1;
+    while (lo <= hi) {
+        var int mid = (lo + hi) / 2;
+        if (a[mid] == 79) { res = mid; break; }
+        elif (a[mid] < 79) { lo = mid + 1; }
+        else { hi = mid - 1; }
+    }
+    print_int(res);
+    print("\n");
+    return 0;
+}

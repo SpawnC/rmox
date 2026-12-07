@@ -1,0 +1,9 @@
+func main() {
+    for (var int i = 1; i <= 26; i++) {
+        if (i % 15 == 0) { print("FizzBuzz\n"); }
+        elif (i % 3 == 0) { print("Fizz\n"); }
+        elif (i % 5 == 0) { print("Buzz\n"); }
+        else { print_int(i); print("\n"); }
+    }
+    return 0;
+}

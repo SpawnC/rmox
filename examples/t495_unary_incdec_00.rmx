@@ -1,0 +1,13 @@
+func main() {
+    var int x = 5;
+    x++;
+    x++;
+    x--;
+    print_int(x);
+    print(" ");
+    print_int(-x);
+    print(" ");
+    print_int(x - 7);
+    print("\n");
+    return 0;
+}

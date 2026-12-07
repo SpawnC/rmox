@@ -1,0 +1,11 @@
+func main() {
+    var int n = 686804;
+    var int s = 0;
+    while (n > 0) {
+        s += n % 10;
+        n = n / 10;
+    }
+    print_int(s);
+    print("\n");
+    return 0;
+}

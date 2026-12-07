@@ -1,0 +1,12 @@
+func main() {
+    var int x = 2;
+    {
+        var int y = 12;
+        print_int(x + y);
+        print(" ");
+    }
+    var int y = 4;
+    print_int(x + y);
+    print("\n");
+    return 0;
+}

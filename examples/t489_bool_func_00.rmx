@@ -1,0 +1,8 @@
+func bool is_even(int n) {
+    return n % 2 == 0;
+}
+
+func main() {
+    if (is_even(57)) { print("even\n"); } else { print("odd\n"); }
+    return 0;
+}
