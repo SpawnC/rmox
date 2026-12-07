@@ -307,12 +307,15 @@ static void emit_func(FILE *out, IrFunc *f) {
                     emitf(out, "    mov [rbp%d], rdx", slot_off(in->dst));
                     if (ra && ra[in->dst] >= 0)
                         emitf(out, "    mov %s, rdx", ra_names[ra[in->dst]]);
+                    KILL_IMM(in->dst);
+                    rax_v = -1;
                 } else if (in->name && strcmp(in->name, "__load_sret") == 0 && in->dst >= 0) {
                     /* imm = field index >= 2 */
                     emitf(out, "    mov rax, [rel __rmox_sret + %d]", (int)in->imm * 8);
                     emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
                     if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
                         emitf(out, "    mov %s, rax", ra_names[ra[in->dst]]);
+                    KILL_IMM(in->dst);
                     rax_v = in->dst;
                 } else if (in->name && strcmp(in->name, "__store_sret") == 0 && in->a >= 0) {
                     emitf(out, "    mov rax, [rbp%d]", slot_off(in->a));
@@ -1381,9 +1384,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "section .rodata");
     emitf(out, "__rmox_bounds_msg: db \"array index out of bounds\", 10, 0");
     emitf(out, "__rmox_div0_msg: db \"division by zero\", 10, 0");
-    emitf(out, "__rmox_f_nan: db \"nan\", 0");
-    emitf(out, "__rmox_f_pinf: db \"inf\", 0");
-    emitf(out, "__rmox_f_ninf: db \"-inf\", 0");
+    /* float nan/inf labels live in float_emit_rodata (rmox_float.c) */
     float_emit_rodata(out);
 
 
