@@ -1,0 +1,11 @@
+func main() {
+    var int n = 7;
+    var int f = 1;
+    while (n > 1) {
+        f *= n;
+        n--;
+    }
+    print_int(f);
+    print("\n");
+    return 0;
+}

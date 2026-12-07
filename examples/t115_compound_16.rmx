@@ -1,0 +1,10 @@
+func main() {
+    var int x = 82;
+    x >>= 5;
+    x *= 1;
+    x &= 3;
+    x ^= 2;
+    print_int(x);
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,10 @@
+func main() {
+    var array int [8] a = {49, 36, 40, -45, -25, 24, -5, -13};
+    var int m = a[0];
+    for (var int i = 1; i < len(a); i++) {
+        if (a[i] > m) { m = a[i]; }
+    }
+    print_int(m);
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,10 @@
+func main() {
+    for (var int i = 0; i < 4; i++) {
+        for (var int j = 0; j < 2; j++) {
+            print_int(i * j);
+            print(" ");
+        }
+        print("\n");
+    }
+    return 0;
+}

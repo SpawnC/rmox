@@ -1,0 +1,9 @@
+func main() {
+    var array int [4] a = {92, 72, 63, 56};
+    a[0] = 193;
+    print_int(a[0]);
+    print(" ");
+    print_int(len(a));
+    print("\n");
+    return 0;
+}

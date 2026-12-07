@@ -1,0 +1,11 @@
+func main() {
+    var int i = 1;
+    var int s = 0;
+    while (i <= 18) {
+        s += i;
+        i++;
+    }
+    print_int(s);
+    print("\n");
+    return 0;
+}

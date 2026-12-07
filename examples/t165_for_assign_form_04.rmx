@@ -1,0 +1,12 @@
+func main() {
+    var int i = 0;
+    var int s = 0;
+    for (i = 0; i < 5; i = i + 1) {
+        s = s + i * i;
+    }
+    print_int(s);
+    print(" ");
+    print_int(i);
+    print("\n");
+    return 0;
+}

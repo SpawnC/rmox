@@ -1,0 +1,10 @@
+func main() {
+    for (var int i = 0; i < 11; i++) {
+        if (i == 1) { continue; }
+        if (i >= 10) { break; }
+        print_int(i);
+        print(" ");
+    }
+    print("\n");
+    return 0;
+}
