@@ -326,8 +326,12 @@ Token lexer_next(Compiler *c) {
         case '*': return make_token(c, match(c, '=') ? TOK_STAR_EQ    : TOK_STAR,    line, col);
         case '/': return make_token(c, match(c, '=') ? TOK_SLASH_EQ   : TOK_SLASH,   line, col);
         case '%': return make_token(c, match(c, '=') ? TOK_PERCENT_EQ : TOK_PERCENT, line, col);
-        case '&': return make_token(c, match(c, '=') ? TOK_AMP_EQ     : TOK_AMP,     line, col);
-        case '|': return make_token(c, match(c, '=') ? TOK_PIPE_EQ    : TOK_PIPE,    line, col);
+        case '&':
+            if (match(c, '&')) return make_token(c, TOK_AND, line, col);
+            return make_token(c, match(c, '=') ? TOK_AMP_EQ : TOK_AMP, line, col);
+        case '|':
+            if (match(c, '|')) return make_token(c, TOK_OR, line, col);
+            return make_token(c, match(c, '=') ? TOK_PIPE_EQ : TOK_PIPE, line, col);
         case '^': return make_token(c, match(c, '=') ? TOK_CARET_EQ   : TOK_CARET,   line, col);
         case '!':
             if (match(c, '=')) return make_token(c, TOK_NEQ, line, col);
