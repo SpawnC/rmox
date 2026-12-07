@@ -2,7 +2,15 @@
 
 Statically typed systems language for Linux x86-64. Source files use `.rmx`.
 
-Compiler version: **1.4**
+Compiler version: **1.7**
+
+Build the compiler:
+
+```bash
+make -j        # or: make fast
+./rmoxc file.rmx -run
+./rmoxc file.rmx -S -o out.asm
+```
 
 ---
 
@@ -10,6 +18,7 @@ Compiler version: **1.4**
 
 ```rmox
 int       // 64-bit signed integer
+float     // IEEE754 single precision
 bool      // true / false
 char      // one byte
 string    // pointer to zero-terminated bytes
@@ -29,6 +38,7 @@ Structs and enums are user-defined types (see below).
 
 ```rmox
 var int x = 10;
+var float f = 3.14;
 var bool ok = true;
 var string s = "hello";
 var char c = 'A';
@@ -43,7 +53,7 @@ x <<= 1;
 x >>= 1;
 ```
 
-Names live in block scopes `{ }`.
+Names live in block scopes `{ }`. `for` and `for-in` introduce their own scope.
 
 ---
 
@@ -78,59 +88,56 @@ Other:
 ```rmox
 -x      // negate
 !b      // logical not
-~n      // bitwise not
 &x      // address of
-p^      // dereference
-a[i]    // index
-p.x     // field access
+*p      // dereference
 ```
 
-`&&` and `||` short-circuit. Division or remainder by zero traps at runtime.
+Compound assignment: `+= -= *= /= %= &= |= ^= <<= >>=`.
+
+String `==` / `!=` compare contents (not pointers).
+
+`int` and `float` promote automatically in mixed arithmetic.
 
 ---
 
 ## Control flow
 
 ```rmox
-if (x > 0) {
-    print("pos\n");
-} elif (x < 0) {
-    print("neg\n");
+if (cond) {
+    ...
+} elif (other) {
+    ...
 } else {
-    print("zero\n");
+    ...
 }
 
-while (n > 0) {
-    n = n - 1;
+while (cond) {
+    ...
 }
 
 for (var int i = 0; i < 10; i = i + 1) {
-    print_int(i);
-    print("\n");
+    ...
+}
+
+// assignment form without a new variable
+for (i = 0; i < 10; i = i + 1) {
+    ...
 }
 ```
 
 ### for-in
 
-Over a fixed array — iterates elements:
+Over a fixed array (elements) or an integer range `0 .. n-1`:
 
 ```rmox
-var array int [4] a = {10, 20, 30, 40};
+var array int [3] a = {10, 20, 30};
 for (var int x in a) {
     print_int(x);
-    print(" ");
 }
-// 10 20 30 40
-```
 
-Over an integer — counts `0 .. n-1`:
-
-```rmox
 for (var int i in 3) {
-    print_int(i);
-    print(" ");
+    // i = 0, 1, 2
 }
-// 0 1 2
 ```
 
 ### switch
@@ -146,7 +153,7 @@ switch (x) {
 }
 ```
 
-`break`, `continue`, and `return` / `return expr` work as usual.
+`break` and `continue` work in loops. `var` is allowed inside case bodies.
 
 ---
 
@@ -157,23 +164,22 @@ func int add(int a, int b) {
     return a + b;
 }
 
-func main() {
-    print_int(add(2, 3));
+func main() -> int {
     return 0;
 }
 ```
 
-Return type may also use an arrow:
+Return type may be written before the name or after `->`.  
+`func main()` without a type defaults to `int`.  
+`->` must be followed by a type.
+
+Mutual recursion is supported. More than six arguments are passed on the stack.
 
 ```rmox
-func foo() -> int {
-    return 1;
+export func int helper(int x) {
+    return x + 1;
 }
 ```
-
-Values are passed and returned by value. Recursion is allowed.
-
-Every program needs `main`. Its return value is the process exit code.
 
 ---
 
@@ -185,15 +191,35 @@ struct Point {
     int y;
 }
 
-func main() {
-    var Point p = {3, 7};
-    print_int(p.x);
-    p.y += 1;
+struct Vec3 {
+    int x;
+    int y;
+    int z;
+}
+
+func Vec3 mk() {
+    return {1, 2, 3};
+}
+
+func main() -> int {
+    var Vec3 v = {10, 20, 30};
+    print_int(v.x + v.y + v.z);
+    print_int(mk().y);
     return 0;
 }
 ```
 
-Structs are passed and returned by value. No methods, no inheritance.
+Nested structs:
+
+```rmox
+struct Line {
+    Point a;
+    Point b;
+}
+
+var Line L = { {1, 2}, {3, 4} };
+print_int(L.a.x);
+```
 
 ---
 
@@ -202,12 +228,9 @@ Structs are passed and returned by value. No methods, no inheritance.
 ```rmox
 enum Color {
     Red,
-    Green = 10,
+    Green = 5,
     Blue
 }
-
-// Red == 0, Green == 10, Blue == 11
-print_int(Green);
 ```
 
 ---
@@ -215,139 +238,68 @@ print_int(Green);
 ## Arrays
 
 ```rmox
-var array int [5] a = {10, 20, 30, 40, 50};
-print_int(a[0]);
-a[1] = 99;
-
-print_int(len(a));   // 5 — compile-time constant
+var array int [4] xs = {1, 2, 3, 4};
+xs[0] = 99;
+print_int(len(xs));   // 4
 ```
 
-Length is fixed at compile time. `len(a)` is only for fixed arrays and folds to a constant.
-
-Out-of-bounds access traps at runtime.
+The length of the initializer must match `[N]`.  
+Out-of-bounds access aborts at runtime.
 
 ---
 
 ## Pointers
 
 ```rmox
-var int x = 42;
+var int x = 10;
 var ptr[int] p = &x;
-print_int(p^);   // 42
-p^ = 99;         // x becomes 99
+print_int(*p);
+*p = 20;
 ```
 
-There is no `void*`. Pointer validity is the programmer's responsibility.
-
----
-
-## Strings
+Function pointers:
 
 ```rmox
-var string s = "hello";
-print(s);
-print_int(strlen(s));
-```
+func int double(int x) { return x * 2; }
 
-A string is a pointer to bytes, not a managed container.
-
-Built-ins: `strlen`, `strcmp`, `strcpy`, `strcat`, `strbuf`.
-
----
-
-## defer
-
-```rmox
-func main() {
-    print("start\n");
-    {
-        defer print("inner\n");
-        print("body\n");
-    }
-    defer print("outer\n");
-    print("before return\n");
+func main() -> int {
+    var ptr[func int(int)] f = &double;
+    print_int(f(21));
     return 0;
 }
 ```
 
-Output:
+---
 
-```
-start
-body
-inner
-before return
-outer
+## Float
+
+```rmox
+var float a = 1.5;
+var float b = 2.0;
+print_float(a + b);
+print_float(a * b);
+if (a < b) {
+    print("less\n");
+}
 ```
 
-`defer` runs when the enclosing block exits, including via `return`. Several defers in one block run in reverse order (LIFO).
+Use `print_float` for output. Integer operands promote to float when mixed.
 
 ---
 
-## Generators
+## Builtins
 
-```rmox
-gen func int seq() {
-    yield 1;
-    yield 2;
-    yield 3;
-    return 0;
-}
-
-func main() {
-    print_int(seq());  // 1
-    print_int(seq());  // 2
-    print_int(seq());  // 3
-    return 0;
-}
-```
-
-Each call resumes after the previous `yield`.
-
----
-
-## async / spawn / await
-
-```rmox
-async func int work(int n) {
-    return n * 2;
-}
-
-func main() {
-    var int t = spawn work(21);
-    print_int(await t);   // 42
-    return 0;
-}
-```
-
-`spawn` returns a handle (`int`). `await` waits and returns the integer result. Up to 16 concurrent tasks.
-
----
-
-## Standard library
-
-No import required for these:
-
-```rmox
-print(s)
-print_int(n)
-print_char(c)
-input()
-input_int()
-
-len(a)          // fixed arrays only
-
-abs(x)
-min(a, b)
-max(a, b)
-rand()
-
-strlen(s)
-strcmp(a, b)
-strcpy(dst, src)
-strcat(dst, src)
-strbuf()
-```
+| Name | Role |
+|------|------|
+| `print` | write a string |
+| `print_int` | write an integer |
+| `print_float` | write a float |
+| `print_char` | write one character |
+| `input` / `input_int` | read from stdin |
+| `len` | array length (compile-time when known) |
+| `sizeof` | size in bytes |
+| `strbuf` | temporary mutable string buffer |
+| `assert` | abort if condition is false |
 
 ---
 
@@ -361,6 +313,7 @@ export func int helper(int x) {
 }
 ```
 
+Imported helpers stay available even when not marked `export`.  
 Circular imports are not supported.
 
 ---
@@ -390,8 +343,6 @@ NASM syntax. Register clobbers are not fully analyzed by the compiler.
 
 The compiler prints a code `rN`, a message, and a caret under the source.
 
-Examples of codes:
-
 - `r2` — undefined name
 - `r3` — type / arity mismatch
 - `r5` — moral error (for example `NULL`)
@@ -400,9 +351,9 @@ Examples of codes:
 
 Any form of `NULL` / `null` is rejected:
 
-> It's not 1972 anymore
+> What kind of nonsense is that? It's not 1972 anymore
 
-At runtime the process aborts on division by zero and on out-of-bounds array access.
+Division by zero and out-of-bounds array access abort at runtime.
 
 ---
 
@@ -416,8 +367,9 @@ func int fib(int n) {
     return fib(n - 1) + fib(n - 2);
 }
 
-func main() {
+func main() -> int {
     var array int [5] xs = {1, 2, 3, 4, 5};
+    var float pi = 3.14;
 
     for (var int v in xs) {
         print_int(v);
@@ -428,7 +380,7 @@ func main() {
     print_int(len(xs));
     print("\n");
 
-    print_int(1 << 4);
+    print_float(pi * 2.0);
     print("\n");
 
     for (var int i = 0; i < 8; i = i + 1) {
@@ -445,7 +397,7 @@ func main() {
 
 ```
 async await bool break case char continue default
-defer elif else enum export false for func gen
+defer elif else enum export false float for func gen
 if import int return spawn string struct switch
 true var void while yield asm sizeof ptr array
 ```
