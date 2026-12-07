@@ -2,6 +2,7 @@
 #include "compiler.h"
 #include <stdarg.h>
 
+
 static void advance(Compiler *c) {
     c->previous_token = c->current_token;
     c->current_token  = lexer_next(c);
@@ -163,6 +164,7 @@ static AstNode *node_new(AstKind kind, int line, int col) {
     n->kind = kind;
     n->line = line;
     n->col  = col;
+    n->source_file = g_parse_c ? g_parse_c->filename : NULL;
     return n;
 }
 
@@ -499,8 +501,30 @@ static AstNode *parse_postfix(Compiler *c) {
             mem->as.access.member = strndup_own(name.start, (size_t)name.length);
             expr = mem;
         }
-        else if (match(c, TOK_CARET)) {
-
+        else if (check(c, TOK_CARET)) {
+            /* Disambiguate postfix deref p^ vs binary XOR a ^ b:
+               look one token past the caret without consuming permanently. */
+            const char *save_cur = c->current;
+            int save_line = c->line, save_col = c->col;
+            Token save_tok = c->current_token;
+            Token save_prev = c->previous_token;
+            advance(c);
+            TokenType after = c->current_token.type;
+            c->current = save_cur;
+            c->line = save_line;
+            c->col = save_col;
+            c->current_token = save_tok;
+            c->previous_token = save_prev;
+            int binary = (
+                after == TOK_IDENT || after == TOK_INT_LIT || after == TOK_FLOAT_LIT ||
+                after == TOK_STRING_LIT || after == TOK_CHAR_LIT ||
+                after == TOK_LPAREN || after == TOK_TRUE || after == TOK_FALSE ||
+                after == TOK_MINUS || after == TOK_BANG || after == TOK_TILDE ||
+                after == TOK_STAR || after == TOK_AMP
+            );
+            if (binary)
+                break; /* leave ^ for parse_binary XOR */
+            advance(c); /* consume postfix ^ */
             AstNode *d = node_new(AST_DEREF, expr->line, expr->col);
             d->as.access.object = expr;
             expr = d;
@@ -742,10 +766,13 @@ static AstNode *parse_for(Compiler *c) {
         n->as.for_stmt.init = init;
         consume(c, TOK_SEMI, "expected ';' after for init");
     } else {
+        /* for (i = 0; ...) — expression/assignment, not a new declaration */
         if (!check(c, TOK_SEMI) && !check(c, TOK_RPAREN)) {
-            n->as.for_stmt.init = parse_declaration(c);
+            n->as.for_stmt.init = parse_expression(c);
+            match(c, TOK_SEMI);
+        } else {
+            match(c, TOK_SEMI);
         }
-        match(c, TOK_SEMI);
     }
 
     if (!check(c, TOK_SEMI) && !check(c, TOK_RPAREN)) {
@@ -792,7 +819,7 @@ static AstNode *parse_switch(Compiler *c) {
             blk->as.block.stmt_count = 0;
             while (!check(c, TOK_CASE) && !check(c, TOK_DEFAULT) &&
                    !check(c, TOK_RBRACE) && !is_at_end(c)) {
-                AstNode *st = parse_statement(c);
+                AstNode *st = parse_declaration(c);
                 if (st) {
                     blk->as.block.stmts = xrealloc(blk->as.block.stmts,
                         sizeof(AstNode*) * (blk->as.block.stmt_count + 1));
@@ -814,7 +841,7 @@ static AstNode *parse_switch(Compiler *c) {
             blk->as.block.stmt_count = 0;
             while (!check(c, TOK_CASE) && !check(c, TOK_DEFAULT) &&
                    !check(c, TOK_RBRACE) && !is_at_end(c)) {
-                AstNode *st = parse_statement(c);
+                AstNode *st = parse_declaration(c);
                 if (st) {
                     blk->as.block.stmts = xrealloc(blk->as.block.stmts,
                         sizeof(AstNode*) * (blk->as.block.stmt_count + 1));
@@ -892,6 +919,7 @@ static AstNode *parse_statement(Compiler *c) {
     if (match(c, TOK_AWAIT)) {
         AstNode *n = node_new(AST_AWAIT, previous(c).line, previous(c).col);
         n->as.ret_expr = parse_expression(c);
+        match(c, TOK_SEMI);
         return n;
     }
 
@@ -1022,7 +1050,14 @@ static AstNode *parse_func(Compiler *c) {
 
     AstNode *n = node_new(AST_FUNC_DECL, name_tok.line, name_tok.col);
     n->as.func.name = strndup_own(name_tok.start, (size_t)name_tok.length);
-    n->as.func.return_type = ret ? ret : type_new(TYPE_VOID);
+    if (!ret) {
+        /* bare func main() defaults to int exit code */
+        if (n->as.func.name && strcmp(n->as.func.name, "main") == 0)
+            ret = type_new(TYPE_INT);
+        else
+            ret = type_new(TYPE_VOID);
+    }
+    n->as.func.return_type = ret;
     n->as.func.is_gen = false;
     n->as.func.is_async = false;
     n->as.func.is_export = false;
@@ -1055,7 +1090,17 @@ static AstNode *parse_func(Compiler *c) {
 
 
     if (match(c, TOK_ARROW)) {
-        n->as.func.return_type = parse_type(c);
+        if (check(c, TOK_LBRACE) || is_at_end(c)) {
+            error_at(c, &c->current_token, "expected return type after '->'");
+            n->as.func.return_type = type_new(TYPE_ERROR);
+        } else {
+            Type *rt = parse_type(c);
+            if (!rt) {
+                error_at(c, &c->current_token, "expected return type after '->'");
+                rt = type_new(TYPE_ERROR);
+            }
+            n->as.func.return_type = rt;
+        }
     }
 
     n->as.func.body = parse_block(c);
@@ -1224,10 +1269,32 @@ static AstNode *parse_declaration(Compiler *c) {
 
         consume(c, TOK_LBRACE, "expected '{' after struct name");
         while (!check(c, TOK_RBRACE) && !is_at_end(c)) {
+            /* recover from garbage tokens without spinning forever */
+            if (check(c, TOK_RPAREN) || check(c, TOK_RBRACKET) || check(c, TOK_SEMI)) {
+                error_at(c, &c->current_token, "unexpected token in struct body");
+                advance(c);
+                continue;
+            }
             Type *ft = parse_type(c);
+            if (!ft || ft->kind == TYPE_ERROR) {
+                error_at(c, &c->current_token, "expected field type in struct");
+                /* skip one token to guarantee progress */
+                if (!is_at_end(c) && !check(c, TOK_RBRACE))
+                    advance(c);
+                continue;
+            }
+            if (!check(c, TOK_IDENT)) {
+                error_at(c, &c->current_token, "expected field name");
+                if (!is_at_end(c) && !check(c, TOK_RBRACE))
+                    advance(c);
+                continue;
+            }
             Token fn = c->current_token;
-            consume(c, TOK_IDENT, "expected field name");
-            consume(c, TOK_SEMI, "expected ';' after field");
+            advance(c);
+            if (!match(c, TOK_SEMI)) {
+                error_at(c, &c->current_token, "expected ';' after field");
+                /* keep going; do not hang */
+            }
 
             n->as.struct_decl.fields = xrealloc(n->as.struct_decl.fields,
                 sizeof(StructField) * (n->as.struct_decl.field_count + 1));
