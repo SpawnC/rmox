@@ -1,4 +1,4 @@
-//* main.c
+//main.c
 #include "compiler.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -132,8 +132,10 @@ void error_at_node(Compiler *c, AstNode *node, const char *fmt, ...) {
 
 void diag_error(Compiler *c, AstNode *node, const char *code, const char *fmt, ...) {
     int line = node ? node->line : 0, col = node ? node->col : 0;
+    const char *file = (node && node->source_file) ? node->source_file
+                     : (c->filename ? c->filename : "<source>");
     fprintf(stderr, "%s:%d:%d: error (%s): ",
-            c->filename ? c->filename : "<source>", line, col,
+            file, line, col,
             code ? code : "r?");
     va_list ap;
     va_start(ap, fmt);
@@ -147,8 +149,10 @@ void diag_error(Compiler *c, AstNode *node, const char *code, const char *fmt, .
 
 void diag_warn(Compiler *c, AstNode *node, const char *code, const char *fmt, ...) {
     int line = node ? node->line : 0, col = node ? node->col : 0;
+    const char *file = (node && node->source_file) ? node->source_file
+                     : (c->filename ? c->filename : "<source>");
     fprintf(stderr, "%s:%d:%d: warning (%s): ",
-            c->filename ? c->filename : "<source>", line, col,
+            file, line, col,
             code ? code : "r?");
     va_list ap;
     va_start(ap, fmt);
@@ -159,8 +163,10 @@ void diag_warn(Compiler *c, AstNode *node, const char *code, const char *fmt, ..
 
 void diag_moral(Compiler *c, AstNode *node, const char *code, const char *msg) {
     int line = node ? node->line : 0, col = node ? node->col : 0;
+    const char *file = (node && node->source_file) ? node->source_file
+                     : (c->filename ? c->filename : "<source>");
     fprintf(stderr, "%s:%d:%d: moral error (%s): %s\n",
-            c->filename ? c->filename : "<source>", line, col,
+            file, line, col,
             code ? code : "r5",
             msg ? msg : "okah.");
     print_source_caret(c, line, col);
@@ -256,6 +262,20 @@ static int ends_with(const char *s, const char *suf) {
     return ls >= lf && strcmp(s + ls - lf, suf) == 0;
 }
 
+
+
+static int path_is_safe(const char *p) {
+    if (!p || !*p) return 0;
+    for (const unsigned char *s = (const unsigned char *)p; *s; s++) {
+        unsigned char c = *s;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '/' || c == '.' ||
+            c == '_' || c == '-' || c == '+')
+            continue;
+        return 0;
+    }
+    return 1;
+}
 
 static int run_cmd(const char *cmd, int verbose) {
     if (verbose)
@@ -359,9 +379,16 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
     path_dirname(from_file, dir, sizeof dir);
 
 
-    int original = program->as.block.stmt_count;
-    for (int i = 0; i < original; i++) {
+    /* Snapshot import nodes first — prepend_decl shifts indices. */
+    AstNode *import_nodes[256];
+    int n_imports = 0;
+    for (int i = 0; i < program->as.block.stmt_count && n_imports < 256; i++) {
         AstNode *d = program->as.block.stmts[i];
+        if (d && d->kind == AST_IMPORT)
+            import_nodes[n_imports++] = d;
+    }
+    for (int ii = 0; ii < n_imports; ii++) {
+        AstNode *d = import_nodes[ii];
         if (!d || d->kind != AST_IMPORT) continue;
         if (!d->as.import_path) {
             diag_error(host, d, "r1", "import without path");
@@ -436,10 +463,9 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
                 AstNode *id = imported->as.block.stmts[j];
                 if (!id) continue;
                 if (id->kind == AST_IMPORT) continue;
-                if (id->kind == AST_FUNC_DECL) {
-                    if (has_export && !id->as.func.is_export)
-                        continue;
-                }
+                /* Always bring functions/types: export is a visibility tag for
+                   external API docs, but helpers must remain available. */
+                (void)has_export;
                 prepend_decl(program, id);
             }
         }
@@ -577,6 +603,12 @@ int main(int argc, char **argv) {
 
 
     char nasm[512];
+    if (!path_is_safe(output) || !path_is_safe(asm_path)) {
+        fprintf(stderr, "rmoxc: unsafe output path (refusing shell metacharacters)\n");
+        free(source);
+        return 1;
+    }
+
     if (!find_nasm(nasm, sizeof nasm)) {
         fprintf(stderr,
             "rmoxc: nasm not found — assembly left at %s\n"
