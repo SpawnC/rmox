@@ -1,0 +1,11 @@
+func main() {
+    var int a = 142;
+    var int b = 198;
+    print_int(a & b);
+    print(" ");
+    print_int(a | b);
+    print(" ");
+    print_int(a ^ b);
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,5 @@
+func main() {
+    print_int(((11 * 6) * (26 + 1)));
+    print("\n");
+    return 0;
+}

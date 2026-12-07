@@ -1,0 +1,14 @@
+func main() {
+    var int a = 49;
+    var int b = 40;
+    var int c = 21;
+    print_int(a + b * c);
+    print(" ");
+    print_int((a + b) * c);
+    print(" ");
+    print_int(a * b - c);
+    print(" ");
+    print_int(a - b - c);
+    print("\n");
+    return 0;
+}

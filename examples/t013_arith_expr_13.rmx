@@ -1,0 +1,5 @@
+func main() {
+    print_int(((17 * 30) - (9 - 11)));
+    print("\n");
+    return 0;
+}

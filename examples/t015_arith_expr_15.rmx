@@ -1,0 +1,5 @@
+func main() {
+    print_int(9);
+    print("\n");
+    return 0;
+}

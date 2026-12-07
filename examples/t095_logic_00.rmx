@@ -1,0 +1,10 @@
+func main() {
+    var int x = 1;
+    var int y = 1;
+    if (x && y) { print("A"); }
+    if (x || y) { print("O"); }
+    if (!x) { print("N"); }
+    if (x == 1 && y == 0) { print("M"); }
+    print("\n");
+    return 0;
+}

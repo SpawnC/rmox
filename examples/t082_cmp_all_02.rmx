@@ -1,0 +1,12 @@
+func main() {
+    var int a = 0;
+    var int b = 5;
+    if (a == b) { print("== "); }
+    if (a != b) { print("!= "); }
+    if (a < b) { print("< "); }
+    if (a <= b) { print("<= "); }
+    if (a > b) { print("> "); }
+    if (a >= b) { print(">= "); }
+    print("\n");
+    return 0;
+}
