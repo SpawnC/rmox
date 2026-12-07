@@ -64,6 +64,16 @@ bool type_equal(Type *a, Type *b) {
 static int type_assignable(Type *dst, Type *src) {
     if (!dst || !src) return 0;
     if (type_equal(dst, src)) return 1;
+    /* char ↔ int ↔ bool */
+    {
+        int di = dst->kind == TYPE_INT || dst->kind == TYPE_CHAR || dst->kind == TYPE_BOOL;
+        int si = src->kind == TYPE_INT || src->kind == TYPE_CHAR || src->kind == TYPE_BOOL;
+        if (di && si) return 1;
+    }
+    /* string ↔ ptr (C-string style) */
+    if ((dst->kind == TYPE_STRING && src->kind == TYPE_PTR) ||
+        (dst->kind == TYPE_PTR && src->kind == TYPE_STRING))
+        return 1;
     /* function value -> function pointer of same signature */
     if (is_func_ptr_type(dst) && src->kind == TYPE_FUNC)
         return type_equal(dst->base, src);
@@ -225,6 +235,21 @@ static Symbol *symtab_insert(Compiler *c, SymbolTable *st, const char *name,
 
 
 static Type *analyze_expr(Compiler *c, AstNode *node);
+
+static int body_has_return(AstNode *n) {
+    if (!n) return 0;
+    if (n->kind == AST_RETURN) return 1;
+    if (n->kind == AST_BLOCK) {
+        for (int i = 0; i < n->as.block.stmt_count; i++)
+            if (body_has_return(n->as.block.stmts[i])) return 1;
+    }
+    if (n->kind == AST_IF) {
+        if (body_has_return(n->as.if_stmt.then_body) && body_has_return(n->as.if_stmt.else_body))
+            return 1;
+    }
+    return 0;
+}
+
 static void  analyze_stmt(Compiler *c, AstNode *node);
 
 static Type *analyze_expr(Compiler *c, AstNode *node) {
@@ -341,6 +366,15 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                 return node->type;
             }
 
+            {
+                TokenType op = node->as.binary.op;
+                if (op == TOK_EQEQ || op == TOK_NEQ || op == TOK_LT || op == TOK_LTE ||
+                    op == TOK_GT || op == TOK_GTE || op == TOK_AND || op == TOK_OR) {
+                    node->type = type_new(TYPE_BOOL);
+                    return node->type;
+                }
+            }
+
             node->type = lt;
             (void)rt;
             return node->type;
@@ -452,6 +486,14 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
         }
 
         case AST_ASSIGN: {
+            if (node->as.assign.target && node->as.assign.target->kind == AST_IDENT &&
+                node->as.assign.target->as.name) {
+                Symbol *ts = symtab_lookup(&c->symbols, node->as.assign.target->as.name);
+                if (ts && ts->kind == SYM_CONST) {
+                    diag_error(c, node, "r3",
+                        "cannot assign to const '%s'", node->as.assign.target->as.name);
+                }
+            }
             Type *tt = analyze_expr(c, node->as.assign.target);
             Type *vt = analyze_expr(c, node->as.assign.value);
             if (!type_equal(tt, vt) && tt->kind != TYPE_ERROR && vt->kind != TYPE_ERROR) {
@@ -574,6 +616,17 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                             type_name(ty), type_name(it));
                     }
                 }
+                /* array length vs initializer element count */
+                if (ty && ty->kind == TYPE_ARRAY && ty->array_size > 0 &&
+                    node->as.var_decl.init &&
+                    node->as.var_decl.init->kind == AST_STRUCT_LIT) {
+                    int got = node->as.var_decl.init->as.block.stmt_count;
+                    if (got != ty->array_size) {
+                        diag_error(c, node, "r3",
+                            "array initializer has %d element(s), expected %d",
+                            got, ty->array_size);
+                    }
+                }
             }
             if (!ty) ty = type_new(TYPE_INT);
             symtab_insert(c, &c->symbols, node->as.var_decl.name,
@@ -588,7 +641,13 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                               node->as.func.return_type : type_new(TYPE_VOID);
             ft->param_count = node->as.func.param_count;
             ft->param_types = node->as.func.param_types;
-            symtab_insert(c, &c->symbols, node->as.func.name, SYM_FUNC, ft, node);
+            /* may already be registered in pass 1 */
+            Symbol *existing = node->as.func.name
+                ? symtab_lookup(&c->symbols, node->as.func.name) : NULL;
+            if (!existing || existing->kind != SYM_FUNC)
+                symtab_insert(c, &c->symbols, node->as.func.name, SYM_FUNC, ft, node);
+            else
+                ft = existing->type ? existing->type : ft;
 
             symtab_push(&c->symbols);
             for (int i = 0; i < node->as.func.param_count; i++) {
@@ -602,6 +661,12 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             c->current_tier = node->as.func.tier;
             c->current_func_return = ft->return_type;
             analyze_stmt(c, node->as.func.body);
+            if (ft->return_type && ft->return_type->kind != TYPE_VOID &&
+                node->as.func.body && !body_has_return(node->as.func.body)) {
+                diag_error(c, node, "r3",
+                    "non-void function '%s' may not return a value",
+                    node->as.func.name ? node->as.func.name : "?");
+            }
             c->current_func_return = NULL;
             c->current_tier = saved_tier;
             symtab_pop(&c->symbols);
@@ -610,6 +675,18 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
 
         case AST_BLOCK:
             symtab_push(&c->symbols);
+            /* pass 1: register all function signatures for mutual recursion */
+            for (int i = 0; i < node->as.block.stmt_count; i++) {
+                AstNode *s = node->as.block.stmts[i];
+                if (!s || s->kind != AST_FUNC_DECL) continue;
+                Type *ft = type_new(TYPE_FUNC);
+                ft->return_type = s->as.func.return_type ?
+                                  s->as.func.return_type : type_new(TYPE_VOID);
+                ft->param_count = s->as.func.param_count;
+                ft->param_types = s->as.func.param_types;
+                if (s->as.func.name)
+                    symtab_insert(c, &c->symbols, s->as.func.name, SYM_FUNC, ft, s);
+            }
             for (int i = 0; i < node->as.block.stmt_count; i++)
                 analyze_stmt(c, node->as.block.stmts[i]);
 
@@ -640,19 +717,21 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             break;
 
         case AST_FOR:
+            symtab_push(&c->symbols);
             analyze_stmt(c, node->as.for_stmt.init);
             if (node->as.for_stmt.cond) analyze_expr(c, node->as.for_stmt.cond);
             if (node->as.for_stmt.step) analyze_expr(c, node->as.for_stmt.step);
             analyze_stmt(c, node->as.for_stmt.body);
+            symtab_pop(&c->symbols);
             break;
 
         case AST_FOR_IN: {
+            symtab_push(&c->symbols);
             Type *it = analyze_expr(c, node->as.for_in.iterable);
             Type *elem = type_new(TYPE_INT);
             if (it && it->kind == TYPE_ARRAY && it->base)
                 elem = it->base;
             else if (it && it->kind == TYPE_INT) {
-
                 elem = type_new(TYPE_INT);
             } else if (it && it->kind != TYPE_ERROR && it->kind != TYPE_INT) {
                 diag_error(c, node, "r3",
@@ -665,6 +744,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                 symtab_insert(c, &c->symbols, node->as.for_in.var_name, SYM_VAR, ty, node);
             }
             analyze_stmt(c, node->as.for_in.body);
+            symtab_pop(&c->symbols);
             break;
         }
 
@@ -726,10 +806,34 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             }
             break;
 
-        case AST_RETURN:
+        case AST_RETURN: {
+            Type *got = NULL;
             if (node->as.ret_expr)
-                analyze_expr(c, node->as.ret_expr);
+                got = analyze_expr(c, node->as.ret_expr);
+            Type *expect = c->current_func_return;
+            if (expect) {
+                if (expect->kind == TYPE_VOID) {
+                    if (node->as.ret_expr)
+                        diag_error(c, node, "r3",
+                            "void function must not return a value");
+                } else if (!node->as.ret_expr) {
+                    diag_error(c, node, "r3",
+                        "non-void function must return a value of type '%s'",
+                        type_name(expect));
+                } else if (got) {
+                    int ok = type_equal(expect, got) || type_assignable(expect, got);
+                    int ef = expect->kind == TYPE_FLOAT || expect->kind == TYPE_DOUBLE;
+                    int gf = got->kind == TYPE_FLOAT || got->kind == TYPE_DOUBLE;
+                    int ei = expect->kind == TYPE_INT || expect->kind == TYPE_CHAR || expect->kind == TYPE_BOOL;
+                    int gi = got->kind == TYPE_INT || got->kind == TYPE_CHAR || got->kind == TYPE_BOOL;
+                    if (!ok && !((ef && gi) || (ei && gf) || (ef && gf)))
+                        diag_error(c, node, "r3",
+                            "return type mismatch: expected '%s', got '%s'",
+                            type_name(expect), type_name(got));
+                }
+            }
             break;
+        }
 
         case AST_EXPR_STMT:
             analyze_expr(c, node->as.binary.left);
@@ -825,12 +929,9 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
         fn_void->return_type = type_new(TYPE_VOID);
         symtab_insert(c, &c->symbols, "strcpy", SYM_FUNC, fn_void, NULL);
         symtab_insert(c, &c->symbols, "strcat", SYM_FUNC, fn_void, NULL);
-        Type *fn_p = type_new(TYPE_FUNC);
-        Type *vp = type_new(TYPE_PTR);
-        vp->base = type_new(TYPE_VOID);
-        fn_p->return_type = vp;
-
-        symtab_insert(c, &c->symbols, "strbuf", SYM_FUNC, fn_p, NULL);
+        Type *fn_sb = type_new(TYPE_FUNC);
+        fn_sb->return_type = type_new(TYPE_STRING);
+        symtab_insert(c, &c->symbols, "strbuf", SYM_FUNC, fn_sb, NULL);
     }
 
     Type *fn_str = type_new(TYPE_FUNC);
