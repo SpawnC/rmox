@@ -1,0 +1,654 @@
+//* backend unit
+#include "../compiler.h"
+#include "../ir.h"
+#include "../rmox_float.h"
+#include "priv.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdarg.h>
+#include <limits.h>
+#include <ctype.h>
+
+void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
+    if (!node) return;
+
+    switch (node->kind) {
+        case AST_BLOCK: {
+            int defer_mark = defer_n;
+            for (int i = 0; i < node->as.block.stmt_count; i++)
+                lower_stmt(c, m, f, node->as.block.stmts[i]);
+
+            lower_defers_from(c, m, f, defer_mark);
+            defer_n = defer_mark;
+            break;
+        }
+
+        case AST_EXPR_STMT:
+            lower_expr(c, m, f, node->as.binary.left);
+            break;
+
+        case AST_VAR_DECL:
+        case AST_CONST_DECL: {
+            const char *type_name = NULL;
+            if (node->as.var_decl.decl_type && node->as.var_decl.decl_type->name)
+                type_name = node->as.var_decl.decl_type->name;
+            else if (node->as.var_decl.decl_type && node->as.var_decl.decl_type->kind == TYPE_STRUCT)
+                type_name = node->as.var_decl.decl_type->name;
+
+
+            if (node->as.var_decl.decl_type &&
+                node->as.var_decl.decl_type->kind == TYPE_ARRAY &&
+                node->as.var_decl.decl_type->array_size > 0 &&
+                node->as.var_decl.name) {
+                int n = node->as.var_decl.decl_type->array_size;
+                array_bind(f, node->as.var_decl.name, n);
+
+                if (node->as.var_decl.init && node->as.var_decl.init->kind == AST_STRUCT_LIT) {
+                    int base = 0, alen = 0;
+                    if (array_find(node->as.var_decl.name, &base, &alen)) {
+                        AstNode *lit = node->as.var_decl.init;
+                        int cnt = lit->as.block.stmt_count < alen ? lit->as.block.stmt_count : alen;
+                        for (int i = 0; i < cnt; i++) {
+                            int v = lower_expr(c, m, f, lit->as.block.stmts[i]);
+                            func_emit(f, IR_COPY, base - i, v, -1, 0, NULL);
+                        }
+                    }
+                }
+                break;
+            }
+
+            if (node->as.var_decl.init && node->as.var_decl.init->kind == AST_STRUCT_LIT) {
+                AstNode *lit = node->as.var_decl.init;
+                int ti = type_layout_find(type_name);
+                static const char *defs[] = {"x","y","z","a","b","c","d","e"};
+                for (int i = 0; i < lit->as.block.stmt_count; i++) {
+                    char fname[32];
+                    if (ti >= 0 && i < tl_nfields[ti] && tl_fields[ti][i])
+                        snprintf(fname, sizeof fname, "%s", tl_fields[ti][i]);
+                    else if (i < 8)
+                        snprintf(fname, sizeof fname, "%s", defs[i]);
+                    else
+                        snprintf(fname, sizeof fname, "f%d", i);
+                    AstNode *elem = lit->as.block.stmts[i];
+                    /* nested struct literal: { {1,2}, {3,4} } → a.x, a.y */
+                    if (elem && elem->kind == AST_STRUCT_LIT) {
+                        static const char *sdefs[] = {"x","y","z","w","a","b","c","d"};
+                        for (int j = 0; j < elem->as.block.stmt_count; j++) {
+                            char key[64];
+                            snprintf(key, sizeof key, "%s.%s", fname,
+                                     j < 8 ? sdefs[j] : "f");
+                            if (j >= 8) snprintf(key, sizeof key, "%s.f%d", fname, j);
+                            int fr = field_lookup(node->as.var_decl.name, key);
+                            if (fr < 0) {
+                                fr = new_vreg(f);
+                                field_bind(node->as.var_decl.name, key, fr);
+                            }
+                            int v = lower_expr(c, m, f, elem->as.block.stmts[j]);
+                            func_emit(f, IR_COPY, fr, v, -1, 0, NULL);
+                        }
+                        continue;
+                    }
+                    int fr = field_lookup(node->as.var_decl.name, fname);
+                    if (fr < 0) {
+                        fr = new_vreg(f);
+                        field_bind(node->as.var_decl.name, fname, fr);
+                    }
+                    int v = lower_expr(c, m, f, elem);
+                    func_emit(f, IR_COPY, fr, v, -1, 0, NULL);
+                }
+
+                if (lit->as.block.stmt_count > 0) {
+                    const char *first = (ti >= 0 && tl_nfields[ti] > 0) ? tl_fields[ti][0] : "x";
+                    int fr = field_lookup(node->as.var_decl.name, first);
+                    if (fr >= 0 && loc_count < MAX_IR_LOCALS) {
+                        loc_names[loc_count] = strndup_own(node->as.var_decl.name, strlen(node->as.var_decl.name));
+                        loc_regs[loc_count] = fr;
+                        loc_count++;
+                    }
+                }
+            } else if (type_name && type_layout_find(type_name) >= 0) {
+
+                ensure_struct_fields(f, node->as.var_decl.name, type_name);
+                if (node->as.var_decl.init && node->as.var_decl.init->kind == AST_CALL) {
+                    AstNode *call = node->as.var_decl.init;
+                    const char *cn = (call->as.call.callee && call->as.call.callee->kind == AST_IDENT)
+                        ? call->as.call.callee->as.name : NULL;
+                    int n = call->as.call.arg_count;
+                    for (int ai = 0; ai < n; ai++) {
+                        int ar = lower_expr(c, m, f, call->as.call.args[ai]);
+                        func_emit(f, IR_ARG, -1, ar, -1, ai, NULL);
+                    }
+                    int dst = new_vreg(f);
+                    func_emit(f, IR_CALL, dst, -1, -1, n, cn ? cn : "unknown");
+                    ensure_struct_fields(f, node->as.var_decl.name, type_name);
+                    int ti = type_layout_find(type_name);
+                    if (ti >= 0 && tl_nfields[ti] > 0) {
+                        int f0 = field_lookup(node->as.var_decl.name, tl_fields[ti][0]);
+                        func_emit(f, IR_COPY, f0, dst, -1, 0, NULL);
+                        if (tl_nfields[ti] > 1) {
+                            int f1 = field_lookup(node->as.var_decl.name, tl_fields[ti][1]);
+                            if (f1 >= 0)
+                                func_emit(f, IR_COMMENT, f1, -1, -1, 1, "__capture_rdx");
+                        }
+                        for (int fi = 2; fi < tl_nfields[ti]; fi++) {
+                            int fr = field_lookup(node->as.var_decl.name, tl_fields[ti][fi]);
+                            if (fr >= 0)
+                                func_emit(f, IR_COMMENT, fr, -1, -1, fi, "__load_sret");
+                        }
+                    }
+                } else if (node->as.var_decl.init) {
+                    int ti = type_layout_find(type_name);
+                    const char *first = (ti >= 0 && tl_nfields[ti] > 0) ? tl_fields[ti][0] : "x";
+                    int fr = field_lookup(node->as.var_decl.name, first);
+                    if (fr >= 0) {
+                        int v = lower_expr(c, m, f, node->as.var_decl.init);
+                        func_emit(f, IR_COPY, fr, v, -1, 0, NULL);
+                    }
+                }
+            } else {
+                int lr = local_get(f, node->as.var_decl.name);
+                if (node->as.var_decl.init && node->as.var_decl.init->kind == AST_CALL &&
+                    type_name && type_layout_find(type_name) >= 0) {
+                    AstNode *call = node->as.var_decl.init;
+                    const char *cn = (call->as.call.callee && call->as.call.callee->kind == AST_IDENT)
+                        ? call->as.call.callee->as.name : NULL;
+                    int n = call->as.call.arg_count;
+                    for (int ai = 0; ai < n; ai++) {
+                        AstNode *arg = call->as.call.args[ai];
+                        int ar = lower_expr(c, m, f, arg);
+                        func_emit(f, IR_ARG, -1, ar, -1, ai, NULL);
+                    }
+                    int dst = new_vreg(f);
+                    func_emit(f, IR_CALL, dst, -1, -1, n, cn ? cn : "unknown");
+                    ensure_struct_fields(f, node->as.var_decl.name, type_name);
+                    int ti2 = type_layout_find(type_name);
+                    if (ti2 >= 0 && tl_nfields[ti2] > 0) {
+                        int f0 = field_lookup(node->as.var_decl.name, tl_fields[ti2][0]);
+                        func_emit(f, IR_COPY, f0, dst, -1, 0, NULL);
+                        if (tl_nfields[ti2] > 1 && rf_lookup(cn) > 1) {
+                            int f1 = field_lookup(node->as.var_decl.name, tl_fields[ti2][1]);
+                            if (f1 >= 0)
+                                func_emit(f, IR_COMMENT, f1, -1, -1, 1, "__capture_rdx");
+                        }
+                        for (int fi = 2; fi < tl_nfields[ti2]; fi++) {
+                            int fr = field_lookup(node->as.var_decl.name, tl_fields[ti2][fi]);
+                            if (fr >= 0)
+                                func_emit(f, IR_COMMENT, fr, -1, -1, fi, "__load_sret");
+                        }
+                    }
+                } else if (node->as.var_decl.init) {
+                    int v = lower_expr(c, m, f, node->as.var_decl.init);
+                    Type *dt = node->as.var_decl.decl_type;
+                    Type *it = node->as.var_decl.init->type;
+                    if (dt && it) {
+                        int df = (dt->kind == TYPE_FLOAT || dt->kind == TYPE_DOUBLE);
+                        int ivf = (it->kind == TYPE_FLOAT || it->kind == TYPE_DOUBLE);
+                        if (df && !ivf) {
+                            int t = new_vreg(f);
+                            func_emit(f, IR_I2F, t, v, -1, 0, NULL);
+                            v = t;
+                        } else if (!df && ivf) {
+                            int t = new_vreg(f);
+                            func_emit(f, IR_F2I, t, v, -1, 0, NULL);
+                            v = t;
+                        }
+                    }
+                    func_emit(f, IR_COPY, lr, v, -1, 0, NULL);
+                } else {
+                    func_emit(f, IR_IMM, lr, -1, -1, 0, NULL);
+                }
+            }
+            break;
+        }
+
+        case AST_ASSIGN:
+            lower_expr(c, m, f, node);
+            break;
+
+        case AST_IF: {
+            int else_l = new_label();
+            int end_l = new_label();
+            int cond = lower_expr(c, m, f, node->as.if_stmt.cond);
+            func_emit(f, IR_JZ, -1, cond, -1, else_l, NULL);
+            lower_stmt(c, m, f, node->as.if_stmt.then_body);
+            func_emit(f, IR_JMP, -1, -1, -1, end_l, NULL);
+            func_emit(f, IR_LABEL, -1, -1, -1, else_l, NULL);
+            lower_stmt(c, m, f, node->as.if_stmt.else_body);
+            func_emit(f, IR_LABEL, -1, -1, -1, end_l, NULL);
+            break;
+        }
+
+        case AST_WHILE: {
+            int start = new_label();
+            int end = new_label();
+            if (loop_sp < MAX_IR_LOOPS) {
+                loop_cont[loop_sp] = start;
+                loop_brk[loop_sp] = end;
+                loop_sp++;
+            }
+            func_emit(f, IR_LABEL, -1, -1, -1, start, NULL);
+            int cond = lower_expr(c, m, f, node->as.while_stmt.cond);
+            func_emit(f, IR_JZ, -1, cond, -1, end, NULL);
+            lower_stmt(c, m, f, node->as.while_stmt.body);
+            func_emit(f, IR_JMP, -1, -1, -1, start, NULL);
+            func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
+            if (loop_sp > 0) loop_sp--;
+            break;
+        }
+
+        case AST_FOR: {
+            if (node->as.for_stmt.init)
+                lower_stmt(c, m, f, node->as.for_stmt.init);
+            int start = new_label();
+            int cont = new_label();
+            int end = new_label();
+            if (loop_sp < MAX_IR_LOOPS) {
+                loop_cont[loop_sp] = cont;
+                loop_brk[loop_sp] = end;
+                loop_sp++;
+            }
+            func_emit(f, IR_LABEL, -1, -1, -1, start, NULL);
+            if (node->as.for_stmt.cond) {
+                int cond = lower_expr(c, m, f, node->as.for_stmt.cond);
+                func_emit(f, IR_JZ, -1, cond, -1, end, NULL);
+            }
+            lower_stmt(c, m, f, node->as.for_stmt.body);
+            func_emit(f, IR_LABEL, -1, -1, -1, cont, NULL);
+            if (node->as.for_stmt.step)
+                lower_expr(c, m, f, node->as.for_stmt.step);
+            func_emit(f, IR_JMP, -1, -1, -1, start, NULL);
+            func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
+            if (loop_sp > 0) loop_sp--;
+            break;
+        }
+
+        case AST_FOR_IN: {
+            int vr = node->as.for_in.var_name
+                ? local_get(f, node->as.for_in.var_name)
+                : new_vreg(f);
+
+            int abase = -1, alen = -1;
+            int is_array = 0;
+            if (node->as.for_in.iterable &&
+                node->as.for_in.iterable->kind == AST_IDENT &&
+                node->as.for_in.iterable->as.name &&
+                array_find(node->as.for_in.iterable->as.name, &abase, &alen)) {
+                is_array = 1;
+            }
+
+            int idx = new_vreg(f);
+            func_emit(f, IR_IMM, idx, -1, -1, 0, NULL);
+
+            int limr = new_vreg(f);
+            if (is_array) {
+                func_emit(f, IR_IMM, limr, -1, -1, alen, NULL);
+            } else if (node->as.for_in.iterable) {
+                int limv = lower_expr(c, m, f, node->as.for_in.iterable);
+                func_emit(f, IR_COPY, limr, limv, -1, 0, NULL);
+            } else {
+                func_emit(f, IR_IMM, limr, -1, -1, 0, NULL);
+            }
+
+            int start = new_label();
+            int cont = new_label();
+            int end = new_label();
+            if (loop_sp < MAX_IR_LOOPS) {
+                loop_cont[loop_sp] = cont;
+                loop_brk[loop_sp] = end;
+                loop_sp++;
+            }
+            func_emit(f, IR_LABEL, -1, -1, -1, start, NULL);
+            int cmp = new_vreg(f);
+            func_emit(f, IR_CMPLT, cmp, idx, limr, 0, NULL);
+            func_emit(f, IR_JZ, -1, cmp, -1, end, NULL);
+
+            if (is_array) {
+                int elem = new_vreg(f);
+                /* IR_LOAD with b=alen, imm=abase, a=idx → bounds-checked slot load */
+                func_emit(f, IR_LOAD, elem, idx, alen, abase, NULL);
+                func_emit(f, IR_COPY, vr, elem, -1, 0, NULL);
+            } else {
+                func_emit(f, IR_COPY, vr, idx, -1, 0, NULL);
+            }
+
+            lower_stmt(c, m, f, node->as.for_in.body);
+            func_emit(f, IR_LABEL, -1, -1, -1, cont, NULL);
+            int one = new_vreg(f);
+            func_emit(f, IR_IMM, one, -1, -1, 1, NULL);
+            int nxt = new_vreg(f);
+            func_emit(f, IR_ADD, nxt, idx, one, 0, NULL);
+            func_emit(f, IR_COPY, idx, nxt, -1, 0, NULL);
+            func_emit(f, IR_JMP, -1, -1, -1, start, NULL);
+            func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
+            if (loop_sp > 0) loop_sp--;
+            break;
+        }
+
+        case AST_SWITCH: {
+            int v = lower_expr(c, m, f, node->as.switch_stmt.cond);
+            int end = new_label();
+            int ncase = node->as.switch_stmt.case_count;
+            int *body_labs = ncase > 0 ? xmalloc(sizeof(int) * (size_t)ncase) : NULL;
+            for (int i = 0; i < ncase; i++)
+                body_labs[i] = new_label();
+            int def_lab = node->as.switch_stmt.default_body ? new_label() : end;
+
+            if (loop_sp < MAX_IR_LOOPS) {
+                loop_cont[loop_sp] = end;
+                loop_brk[loop_sp] = end;
+                loop_sp++;
+            }
+            for (int i = 0; i < ncase; i++) {
+                AstNode *cs = node->as.switch_stmt.cases[i];
+                if (!cs || !cs->as.case_stmt.value) continue;
+                int cv = lower_expr(c, m, f, cs->as.case_stmt.value);
+                int cmp = new_vreg(f);
+                func_emit(f, IR_CMPEQ, cmp, v, cv, 0, NULL);
+                func_emit(f, IR_JNZ, -1, cmp, -1, body_labs[i], NULL);
+            }
+            func_emit(f, IR_JMP, -1, -1, -1, def_lab, NULL);
+            for (int i = 0; i < ncase; i++) {
+                AstNode *cs = node->as.switch_stmt.cases[i];
+                func_emit(f, IR_LABEL, -1, -1, -1, body_labs[i], NULL);
+                if (cs && cs->as.case_stmt.body)
+                    lower_stmt(c, m, f, cs->as.case_stmt.body);
+                func_emit(f, IR_JMP, -1, -1, -1, end, NULL);
+            }
+            if (node->as.switch_stmt.default_body) {
+                func_emit(f, IR_LABEL, -1, -1, -1, def_lab, NULL);
+                lower_stmt(c, m, f, node->as.switch_stmt.default_body);
+            }
+            func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
+            if (loop_sp > 0) loop_sp--;
+            free(body_labs);
+            break;
+        }
+
+        case AST_BREAK:
+            if (loop_sp > 0) {
+                /* defers for current block depth — run all active defers */
+                lower_defers_from(c, m, f, 0);
+                func_emit(f, IR_JMP, -1, -1, -1, loop_brk[loop_sp - 1], NULL);
+            }
+            break;
+        case AST_CONTINUE:
+            if (loop_sp > 0) {
+                lower_defers_from(c, m, f, 0);
+                func_emit(f, IR_JMP, -1, -1, -1, loop_cont[loop_sp - 1], NULL);
+            }
+            break;
+
+        case AST_RETURN: {
+            int v = -1, v2 = -1;
+            if (node->as.ret_expr) {
+                AstNode *re = node->as.ret_expr;
+                if (f && f->ret_nfields > 0 && re->kind == AST_IDENT && f->ret_type_name) {
+                    ensure_struct_fields(f, re->as.name, f->ret_type_name);
+                    int ti = type_layout_find(f->ret_type_name);
+                    if (ti >= 0 && tl_nfields[ti] > 0) {
+                        v = field_lookup(re->as.name, tl_fields[ti][0]);
+                        if (tl_nfields[ti] > 1)
+                            v2 = field_lookup(re->as.name, tl_fields[ti][1]);
+                        for (int fi = 2; fi < tl_nfields[ti]; fi++) {
+                            int fr = field_lookup(re->as.name, tl_fields[ti][fi]);
+                            if (fr >= 0)
+                                func_emit(f, IR_COMMENT, -1, fr, -1, fi, "__store_sret");
+                        }
+                    }
+                } else if (f && f->ret_nfields > 0 && re->kind == AST_STRUCT_LIT) {
+                    if (re->as.block.stmt_count > 0)
+                        v = lower_expr(c, m, f, re->as.block.stmts[0]);
+                    if (re->as.block.stmt_count > 1)
+                        v2 = lower_expr(c, m, f, re->as.block.stmts[1]);
+                    for (int fi = 2; fi < re->as.block.stmt_count; fi++) {
+                        int fr = lower_expr(c, m, f, re->as.block.stmts[fi]);
+                        func_emit(f, IR_COMMENT, -1, fr, -1, fi, "__store_sret");
+                    }
+                } else {
+                    v = lower_expr(c, m, f, re);
+                }
+            }
+            lower_defers_from(c, m, f, 0);
+            defer_n = 0;
+            if (f && f->ret_nfields > 1)
+                func_emit(f, IR_RET, -1, v, v2, f->ret_nfields, NULL);
+            else if (v >= 0)
+                func_emit(f, IR_RET, -1, v, -1, 0, NULL);
+            else
+                func_emit(f, IR_RET, -1, -1, -1, 0, NULL);
+            break;
+        }
+
+        case AST_YIELD: {
+            int resume = new_label();
+            int v;
+            if (node->as.ret_expr)
+                v = lower_expr(c, m, f, node->as.ret_expr);
+            else {
+                v = new_vreg(f);
+                func_emit(f, IR_IMM, v, -1, -1, 0, NULL);
+            }
+
+
+            if (f && f->is_gen) {
+                f->yield_labels = xrealloc(f->yield_labels, sizeof(int) * (f->yield_count + 1));
+                f->yield_labels[f->yield_count++] = resume;
+            }
+            func_emit(f, IR_YIELD, -1, v, -1, resume, NULL);
+            func_emit(f, IR_LABEL, -1, -1, -1, resume, NULL);
+            break;
+        }
+
+        case AST_DEFER:
+
+            func_emit(f, IR_COMMENT, -1, -1, -1, 0, "defer registered");
+            if (node->as.defer_stmt && defer_n < MAX_IR_DEFER)
+                defer_nodes[defer_n++] = node->as.defer_stmt;
+            break;
+
+        case AST_SPAWN:
+
+            lower_expr(c, m, f, node);
+            break;
+
+        case AST_AWAIT:
+            lower_expr(c, m, f, node);
+            break;
+
+        case AST_UNSAFE_BLOCK:
+            if (node->as.defer_stmt)
+                lower_stmt(c, m, f, node->as.defer_stmt);
+            break;
+
+        case AST_ASM:
+            if (node->as.asm_stmt.code) {
+                /* prefix "!" → emit.c prints as raw NASM, not a comment */
+                size_t n = strlen(node->as.asm_stmt.code);
+                char *raw = xmalloc(n + 2);
+                raw[0] = '!';
+                memcpy(raw + 1, node->as.asm_stmt.code, n + 1);
+                func_emit(f, IR_COMMENT, -1, -1, -1, 0, raw);
+            }
+            break;
+
+        case AST_FUNC_DECL: {
+            IrFunc *nf = mod_add_func(m, node->as.func.name ? node->as.func.name : "fn");
+            nf->is_gen = node->as.func.is_gen;
+            nf->is_async = node->as.func.is_async;
+            nf->ret_nfields = 0;
+            nf->ret_type_name = NULL;
+            if (node->as.func.return_type && node->as.func.return_type->kind == TYPE_STRUCT) {
+                const char *tn = node->as.func.return_type->name;
+                int ti = tn ? type_layout_find(tn) : -1;
+                int nflds = 0;
+                if (ti >= 0) nflds = tl_nfields[ti];
+                else if (node->as.func.return_type->field_count > 0)
+                    nflds = node->as.func.return_type->field_count;
+                if (nflds <= 0 && tn) nflds = 2;
+                if (nflds > MAX_TYPE_FIELDS) nflds = MAX_TYPE_FIELDS;
+                nf->ret_nfields = nflds;
+                nf->ret_type_name = tn ? strndup_own(tn, strlen(tn)) : NULL;
+                rf_register(node->as.func.name, nflds);
+            }
+            locals_clear();
+            fields_clear();
+            arrays_clear();
+            loop_sp = 0;
+            defer_n = 0;
+
+            int abi_n = 0;
+            for (int i = 0; i < node->as.func.param_count; i++) {
+                const char *pname = node->as.func.param_names[i];
+                Type *pt = node->as.func.param_types ? node->as.func.param_types[i] : NULL;
+                if (pt && pt->kind == TYPE_STRUCT && pt->name) {
+                    int ti = type_layout_find(pt->name);
+                    if (ti < 0 && pt->field_count > 0) {
+                        char *names[MAX_TYPE_FIELDS];
+                        int nflds = pt->field_count < MAX_TYPE_FIELDS ? pt->field_count : MAX_TYPE_FIELDS;
+                        for (int j = 0; j < nflds; j++)
+                            names[j] = (char *)(pt->fields[j].name ? pt->fields[j].name : "f");
+                        type_layout_add(pt->name, names, nflds);
+                        ti = type_layout_find(pt->name);
+                    }
+                    if (ti >= 0) {
+                        for (int j = 0; j < tl_nfields[ti]; j++) {
+                            int fr = new_vreg(nf);
+                            field_bind(pname, tl_fields[ti][j], fr);
+                            abi_n++;
+                        }
+                        continue;
+                    }
+                }
+                (void)local_get(nf, pname);
+                abi_n++;
+            }
+            nf->n_params = abi_n;
+            lower_stmt(c, m, nf, node->as.func.body);
+
+            lower_defers_from(c, m, nf, 0);
+            defer_n = 0;
+            {
+                int need_ret = 1;
+                if (nf->inst_count > 0) {
+                    IrOp last = nf->insts[nf->inst_count - 1].op;
+                    if (last == IR_RET || last == IR_YIELD)
+                        need_ret = 0;
+                }
+                if (need_ret)
+                    func_emit(nf, IR_RET, -1, -1, -1, 0, NULL);
+            }
+            locals_clear();
+            fields_clear();
+            arrays_clear();
+            break;
+        }
+
+        case AST_STRUCT_DECL: {
+            if (node->as.struct_decl.name && node->as.struct_decl.field_count > 0) {
+                char *names[MAX_TYPE_FIELDS];
+                int n = node->as.struct_decl.field_count < MAX_TYPE_FIELDS
+                        ? node->as.struct_decl.field_count : MAX_TYPE_FIELDS;
+                for (int i = 0; i < n; i++) {
+                    names[i] = (char*)node->as.struct_decl.fields[i].name;
+                    if (!names[i]) names[i] = (char*)"f";
+                }
+                type_layout_add(node->as.struct_decl.name, names, n);
+            }
+            break;
+        }
+        case AST_ENUM_DECL:
+            if (node->as.enum_decl.variants) {
+                for (int i = 0; i < node->as.enum_decl.variant_count; i++) {
+                    EnumVariant *v = &node->as.enum_decl.variants[i];
+                    if (v && v->name)
+                        enum_const_add(v->name, v->value);
+                }
+            }
+            break;
+        case AST_THROW: {
+
+            func_emit(f, IR_COMMENT, -1, -1, -1, 0, "throw");
+            if (node->as.ret_expr) {
+                int v = lower_expr(c, m, f, node->as.ret_expr);
+
+                func_emit(f, IR_ARG, -1, v, -1, 0, NULL);
+                func_emit(f, IR_CALL, -1, -1, -1, 1, "print");
+            }
+            {
+                int code = new_vreg(f);
+                func_emit(f, IR_IMM, code, -1, -1, 1, NULL);
+                func_emit(f, IR_CALL, code, -1, -1, 0, "__rmox_exit");
+            }
+            break;
+        }
+        case AST_IMPORT:
+        case AST_EXPORT:
+        case AST_TYPEDEF:
+        case AST_MACRO_OVERRIDE:
+            break;
+
+        default:
+            break;
+    }
+}
+
+bool ir_lower(Compiler *c, AstNode *program, IrModule *out) {
+    (void)c;
+    mod_init(out);
+    next_label_id = 1;
+    rf_n = 0;
+    locals_clear();
+    fields_clear();
+    loop_sp = 0;
+    if (!program) return false;
+    lower_stmt(c, out, NULL, program);
+
+
+    return true;
+}
+
+
+bool ir_lower_program(Compiler *c, AstNode *program, IrModule *out);
+
+
+
+bool ir_compile(Compiler *c, AstNode *program, const char *out_path) {
+    IrModule mod;
+    mod_init(&mod);
+    next_label_id = 1;
+    locals_clear();
+    fields_clear();
+    loop_sp = 0;
+    float_pool_clear();
+
+    if (!program) return false;
+
+    enum_const_count = 0;
+
+    if (program->kind == AST_BLOCK) {
+        for (int i = 0; i < program->as.block.stmt_count; i++) {
+            AstNode *d = program->as.block.stmts[i];
+            if (!d) continue;
+            if (d->kind == AST_STRUCT_DECL || d->kind == AST_ENUM_DECL)
+                lower_stmt(c, &mod, NULL, d);
+        }
+        for (int i = 0; i < program->as.block.stmt_count; i++) {
+            AstNode *d = program->as.block.stmts[i];
+            if (!d) continue;
+            if (d->kind == AST_FUNC_DECL)
+                lower_stmt(c, &mod, NULL, d);
+        }
+    } else {
+        lower_stmt(c, &mod, NULL, program);
+    }
+
+    ir_optimize_module(&mod);
+
+    bool ok = ir_emit(c, &mod, out_path);
+    ir_module_free(&mod);
+    return ok;
+}
+
+

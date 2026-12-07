@@ -1,0 +1,1200 @@
+//* backend unit
+#include "../compiler.h"
+#include "../ir.h"
+#include "../rmox_float.h"
+#include "priv.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <stdarg.h>
+#include <limits.h>
+#include <ctype.h>
+
+int next_label_id = 1;
+char *rf_names[256];
+int rf_nfields[256];
+int rf_n;
+void rf_register(const char *name, int nf) {
+    if (!name || rf_n >= 256) return;
+    for (int i = 0; i < rf_n; i++)
+        if (rf_names[i] && strcmp(rf_names[i], name) == 0) {
+            rf_nfields[i] = nf;
+            return;
+        }
+    rf_names[rf_n] = strndup_own(name, strlen(name));
+    rf_nfields[rf_n++] = nf;
+}
+int rf_lookup(const char *name) {
+    if (!name) return 0;
+    for (int i = 0; i < rf_n; i++)
+        if (rf_names[i] && strcmp(rf_names[i], name) == 0)
+            return rf_nfields[i];
+    return 0;
+}
+
+int new_label(void) { return next_label_id++; }
+
+
+char *loc_names[MAX_IR_LOCALS];
+int loc_regs[MAX_IR_LOCALS];
+int loc_count;
+
+void locals_clear(void) {
+    for (int i = 0; i < loc_count; i++) {
+        free(loc_names[i]);
+        loc_names[i] = NULL;
+    }
+    loc_count = 0;
+}
+
+int local_get(IrFunc *f, const char *name) {
+    for (int i = 0; i < loc_count; i++) {
+        if (loc_names[i] && strcmp(loc_names[i], name) == 0)
+            return loc_regs[i];
+    }
+    if (loc_count >= MAX_IR_LOCALS) return new_vreg(f);
+    int r = new_vreg(f);
+    loc_names[loc_count] = strndup_own(name, strlen(name));
+    loc_regs[loc_count] = r;
+    loc_count++;
+    return r;
+}
+
+
+char *arr_names[MAX_IR_ARRAYS];
+int arr_base[MAX_IR_ARRAYS];
+int arr_len[MAX_IR_ARRAYS];
+int arr_count;
+
+void arrays_clear(void) {
+    for (int i = 0; i < arr_count; i++) {
+        free(arr_names[i]);
+        arr_names[i] = NULL;
+    }
+    arr_count = 0;
+}
+
+int array_find(const char *name, int *base_out, int *len_out) {
+    if (!name) return 0;
+    for (int i = 0; i < arr_count; i++) {
+        if (arr_names[i] && strcmp(arr_names[i], name) == 0) {
+            if (base_out) *base_out = arr_base[i];
+            if (len_out) *len_out = arr_len[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+void array_bind(IrFunc *f, const char *name, int n) {
+    if (!f || !name || n <= 0 || n > 64 || arr_count >= MAX_IR_ARRAYS) return;
+
+
+    int first = new_vreg(f);
+    for (int i = 1; i < n; i++)
+        (void)new_vreg(f);
+    int base = first + n - 1;
+    for (int i = 0; i < n; i++)
+        func_emit(f, IR_IMM, base - i, -1, -1, 0, NULL);
+    arr_names[arr_count] = strndup_own(name, strlen(name));
+    arr_base[arr_count] = base;
+    arr_len[arr_count] = n;
+    arr_count++;
+}
+
+
+char *fld_keys[MAX_IR_FIELDS];
+int fld_regs[MAX_IR_FIELDS];
+int fld_count;
+
+void fields_clear(void) {
+    for (int i = 0; i < fld_count; i++) {
+        free(fld_keys[i]);
+        fld_keys[i] = NULL;
+    }
+    fld_count = 0;
+}
+
+void field_bind(const char *var, const char *field, int reg) {
+    if (fld_count >= MAX_IR_FIELDS) return;
+    char key[128];
+    snprintf(key, sizeof key, "%s.%s", var, field);
+    fld_keys[fld_count] = strndup_own(key, strlen(key));
+    fld_regs[fld_count] = reg;
+    fld_count++;
+}
+
+int var_field_count(const char *var) {
+    int n = 0;
+    if (!var) return 0;
+    size_t vl = strlen(var);
+    for (int i = 0; i < fld_count; i++) {
+        if (fld_keys[i] && strncmp(fld_keys[i], var, vl) == 0 && fld_keys[i][vl] == '.') n++;
+    }
+    return n;
+}
+int field_lookup(const char *var, const char *field) {
+    char key[128];
+    snprintf(key, sizeof key, "%s.%s", var, field);
+    for (int i = 0; i < fld_count; i++) {
+        if (fld_keys[i] && strcmp(fld_keys[i], key) == 0)
+            return fld_regs[i];
+    }
+    return -1;
+}
+
+
+char *tl_names[MAX_TYPE_LAYOUTS];
+char *tl_fields[MAX_TYPE_LAYOUTS][MAX_TYPE_FIELDS];
+int tl_nfields[MAX_TYPE_LAYOUTS];
+int tl_count;
+
+void type_layout_add(const char *type_name, char **fields, int nfields) {
+    if (!type_name || tl_count >= MAX_TYPE_LAYOUTS) return;
+    for (int i = 0; i < tl_count; i++) {
+        if (tl_names[i] && strcmp(tl_names[i], type_name) == 0) {
+
+            tl_nfields[i] = nfields < MAX_TYPE_FIELDS ? nfields : MAX_TYPE_FIELDS;
+            for (int j = 0; j < tl_nfields[i]; j++)
+                tl_fields[i][j] = fields[j];
+            return;
+        }
+    }
+    int idx = tl_count++;
+    tl_names[idx] = strndup_own(type_name, strlen(type_name));
+    tl_nfields[idx] = nfields < MAX_TYPE_FIELDS ? nfields : MAX_TYPE_FIELDS;
+    for (int j = 0; j < tl_nfields[idx]; j++)
+        tl_fields[idx][j] = fields[j] ? strndup_own(fields[j], strlen(fields[j])) : strndup_own("f", 1);
+}
+
+int type_layout_find(const char *type_name) {
+    if (!type_name) return -1;
+    for (int i = 0; i < tl_count; i++) {
+        if (tl_names[i] && strcmp(tl_names[i], type_name) == 0)
+            return i;
+    }
+    return -1;
+}
+
+
+void ensure_struct_fields(IrFunc *f, const char *var, const char *type_name) {
+    int ti = type_layout_find(type_name);
+    if (ti < 0) {
+
+        static const char *defs[] = {"x", "y", "z", "a"};
+        for (int i = 0; i < 4; i++) {
+            if (field_lookup(var, defs[i]) < 0) {
+                int fr = new_vreg(f);
+                field_bind(var, defs[i], fr);
+                func_emit(f, IR_IMM, fr, -1, -1, 0, NULL);
+            }
+        }
+        return;
+    }
+    for (int i = 0; i < tl_nfields[ti]; i++) {
+        const char *fn = tl_fields[ti][i];
+        if (field_lookup(var, fn) < 0) {
+            int fr = new_vreg(f);
+            field_bind(var, fn, fr);
+            func_emit(f, IR_IMM, fr, -1, -1, 0, NULL);
+        }
+    }
+}
+
+
+char *enum_const_names[MAX_ENUM_CONSTS];
+int64_t enum_const_vals[MAX_ENUM_CONSTS];
+int enum_const_count;
+
+void enum_const_add(const char *name, int64_t val) {
+    if (!name || enum_const_count >= MAX_ENUM_CONSTS) return;
+    for (int i = 0; i < enum_const_count; i++) {
+        if (enum_const_names[i] && strcmp(enum_const_names[i], name) == 0) {
+            enum_const_vals[i] = val;
+            return;
+        }
+    }
+    enum_const_names[enum_const_count] = strndup_own(name, strlen(name));
+    enum_const_vals[enum_const_count] = val;
+    enum_const_count++;
+}
+
+int enum_const_find(const char *name, int64_t *out) {
+    if (!name) return 0;
+    for (int i = 0; i < enum_const_count; i++) {
+        if (enum_const_names[i] && strcmp(enum_const_names[i], name) == 0) {
+            if (out) *out = enum_const_vals[i];
+            return 1;
+        }
+    }
+    return 0;
+}
+
+
+int loop_cont[MAX_IR_LOOPS];
+int loop_brk[MAX_IR_LOOPS];
+int loop_sp;
+
+
+AstNode *defer_nodes[MAX_IR_DEFER];
+int defer_n;
+
+
+int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node);
+void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node);
+
+void lower_defers_from(Compiler *c, IrModule *m, IrFunc *f, int from) {
+    for (int i = defer_n - 1; i >= from; i--) {
+        if (defer_nodes[i])
+            lower_stmt(c, m, f, defer_nodes[i]);
+    }
+}
+
+
+int const_eval(AstNode *node, int64_t *out) {
+    if (!node || !out) return 0;
+    switch (node->kind) {
+        case AST_INT_LIT:  *out = node->as.int_val; return 1;
+        case AST_CHAR_LIT: *out = (unsigned char)node->as.char_val; return 1;
+        case AST_BOOL_LIT: *out = node->as.bool_val ? 1 : 0; return 1;
+        case AST_NULL:     *out = 0; return 1;
+        case AST_UNARY: {
+            AstNode *op = node->as.binary.left ? node->as.binary.left : node->as.binary.right;
+            int64_t v;
+            if (!const_eval(op, &v)) return 0;
+            if (node->as.binary.op == TOK_MINUS) { *out = -v; return 1; }
+            if (node->as.binary.op == TOK_NOT || node->as.binary.op == TOK_BANG) {
+                *out = v ? 0 : 1; return 1;
+            }
+            if (node->as.binary.op == TOK_TILDE) { *out = ~v; return 1; }
+            return 0;
+        }
+        case AST_BINARY: {
+            int64_t a, b;
+            if (!const_eval(node->as.binary.left, &a)) return 0;
+            if (!const_eval(node->as.binary.right, &b)) return 0;
+            switch (node->as.binary.op) {
+                case TOK_PLUS:  *out = a + b; return 1;
+                case TOK_MINUS: *out = a - b; return 1;
+                case TOK_STAR:  *out = a * b; return 1;
+                case TOK_SLASH: if (b == 0) return 0; *out = a / b; return 1;
+                case TOK_PERCENT: if (b == 0) return 0; *out = a % b; return 1;
+                case TOK_EQEQ: *out = (a == b); return 1;
+                case TOK_NEQ:  *out = (a != b); return 1;
+                case TOK_LT:   *out = (a < b); return 1;
+                case TOK_LTE:  *out = (a <= b); return 1;
+                case TOK_GT:   *out = (a > b); return 1;
+                case TOK_GTE:  *out = (a >= b); return 1;
+                case TOK_AND:  *out = (a && b) ? 1 : 0; return 1;
+                case TOK_OR:   *out = (a || b) ? 1 : 0; return 1;
+                case TOK_AMP:  *out = a & b; return 1;
+                case TOK_PIPE: *out = a | b; return 1;
+                case TOK_CARET_BIT: *out = a ^ b; return 1;
+                case TOK_CARET: *out = a ^ b; return 1;
+                case TOK_LSHIFT:
+                    if (b < 0 || b >= 64) return 0;
+                    *out = (int64_t)((uint64_t)a << (unsigned)b);
+                    return 1;
+                case TOK_RSHIFT:
+                    if (b < 0 || b >= 64) return 0;
+                    *out = a >> b;
+                    return 1;
+                default: return 0;
+            }
+        }
+        default: return 0;
+    }
+}
+
+int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
+    if (!node) {
+        int r = new_vreg(f);
+        func_emit(f, IR_IMM, r, -1, -1, 0, NULL);
+        return r;
+    }
+
+
+    {
+        int64_t cv;
+        if (const_eval(node, &cv)) {
+            int r = new_vreg(f);
+            func_emit(f, IR_IMM, r, -1, -1, cv, NULL);
+            return r;
+        }
+    }
+
+    switch (node->kind) {
+        case AST_INT_LIT: {
+            int r = new_vreg(f);
+            func_emit(f, IR_IMM, r, -1, -1, node->as.int_val, NULL);
+            return r;
+        }
+        case AST_CHAR_LIT: {
+            int r = new_vreg(f);
+            func_emit(f, IR_IMM, r, -1, -1, (int64_t)(unsigned char)node->as.char_val, NULL);
+            return r;
+        }
+        case AST_FLOAT_LIT: {
+            int r = new_vreg(f);
+            uint32_t bits = float_bits_from_f64(node->as.float_val);
+            float_pool_add_bits(bits);
+            func_emit(f, IR_FIMM, r, -1, -1, (int64_t)(uint64_t)bits, NULL);
+            return r;
+        }
+        case AST_BOOL_LIT: {
+            int r = new_vreg(f);
+            func_emit(f, IR_IMM, r, -1, -1, node->as.bool_val ? 1 : 0, NULL);
+            return r;
+        }
+        case AST_NULL: {
+            int r = new_vreg(f);
+            func_emit(f, IR_IMM, r, -1, -1, 0, NULL);
+            return r;
+        }
+        case AST_STRING_LIT: {
+            int sid = mod_string(m, node->as.str_val ? node->as.str_val : "");
+            int r = new_vreg(f);
+            func_emit(f, IR_LEA_STR, r, -1, -1, sid, NULL);
+            return r;
+        }
+        case AST_IDENT: {
+            int64_t ev = 0;
+            if (node->as.name && enum_const_find(node->as.name, &ev)) {
+                int r = new_vreg(f);
+                func_emit(f, IR_IMM, r, -1, -1, ev, NULL);
+                return r;
+            }
+            /* bare function name used as value → address of function */
+            if (node->type && node->type->kind == TYPE_FUNC && node->as.name) {
+                int r = new_vreg(f);
+                func_emit(f, IR_LEA_FUNC, r, -1, -1, 0, node->as.name);
+                return r;
+            }
+            return local_get(f, node->as.name);
+        }
+        case AST_SIZEOF: {
+            long long sz = 8;
+            Type *t = node->type;
+            if (t) {
+                switch (t->kind) {
+                    case TYPE_CHAR: case TYPE_BOOL: sz = 1; break;
+                    case TYPE_FLOAT: sz = 4; break;
+                    case TYPE_STRUCT:
+                        sz = t->field_count > 0 ? (long long)t->field_count * 8 : 8;
+                        break;
+                    default: sz = 8; break;
+                }
+            }
+            int r = new_vreg(f);
+            func_emit(f, IR_IMM, r, -1, -1, sz, NULL);
+            return r;
+        }
+        case AST_MEMBER: {
+            /* mk().y — member of call result */
+            if (node->as.access.object && node->as.access.object->kind == AST_CALL &&
+                node->as.access.member) {
+                AstNode *call = node->as.access.object;
+                const char *cn = (call->as.call.callee && call->as.call.callee->kind == AST_IDENT)
+                    ? call->as.call.callee->as.name : NULL;
+                int n = call->as.call.arg_count;
+                for (int ai = 0; ai < n; ai++) {
+                    int ar = lower_expr(c, m, f, call->as.call.args[ai]);
+                    func_emit(f, IR_ARG, -1, ar, -1, ai, NULL);
+                }
+                int dst = new_vreg(f);
+                func_emit(f, IR_CALL, dst, -1, -1, n, cn ? cn : "unknown");
+                static int tmp_id = 0;
+                char tname[64];
+                snprintf(tname, sizeof tname, "$ret%d", tmp_id++);
+                Type *ct = call->type;
+                const char *type_name = (ct && ct->kind == TYPE_STRUCT && ct->name) ? ct->name : NULL;
+                if (!type_name && cn) {
+                    /* try return type from rf */
+                }
+                ensure_struct_fields(f, tname, type_name);
+                int ti = type_name ? type_layout_find(type_name) : -1;
+                int nf = ti >= 0 ? tl_nfields[ti] : rf_lookup(cn);
+                if (nf < 1) nf = 2;
+                if (ti >= 0 && tl_nfields[ti] > 0) {
+                    int f0 = field_lookup(tname, tl_fields[ti][0]);
+                    if (f0 >= 0) func_emit(f, IR_COPY, f0, dst, -1, 0, NULL);
+                    if (tl_nfields[ti] > 1) {
+                        int f1 = field_lookup(tname, tl_fields[ti][1]);
+                        if (f1 >= 0)
+                            func_emit(f, IR_COMMENT, f1, -1, -1, 1, "__capture_rdx");
+                    }
+                    /* fields 2+ from __rmox_sret */
+                    for (int fi = 2; fi < tl_nfields[ti]; fi++) {
+                        int fr = field_lookup(tname, tl_fields[ti][fi]);
+                        if (fr < 0) continue;
+                        int addr = new_vreg(f);
+                        func_emit(f, IR_LEA_STR, addr, -1, -1, 0, "__rmox_sret"); /* abuse - need LEA label */
+                        /* load [__rmox_sret + fi*8] */
+                        func_emit(f, IR_COMMENT, fr, -1, -1, fi, "__load_sret");
+                    }
+                    int want = field_lookup(tname, node->as.access.member);
+                    if (want >= 0) return want;
+                }
+                return dst;
+            }
+            if (node->as.access.object && node->as.access.object->kind == AST_IDENT &&
+                node->as.access.member) {
+                const char *vname = node->as.access.object->as.name;
+                /* nested: a.b where a is already known - try "b" then skip */
+                int fr = field_lookup(vname, node->as.access.member);
+                if (fr >= 0) return fr;
+
+                fr = new_vreg(f);
+                field_bind(vname, node->as.access.member, fr);
+                func_emit(f, IR_IMM, fr, -1, -1, 0, NULL);
+                return fr;
+            }
+            /* nested member: (obj.inner).field */
+            if (node->as.access.object && node->as.access.object->kind == AST_MEMBER &&
+                node->as.access.member) {
+                int base = lower_expr(c, m, f, node->as.access.object);
+                (void)base;
+                /* if object is IDENT.member, compound key */
+                AstNode *inner = node->as.access.object;
+                if (inner->as.access.object && inner->as.access.object->kind == AST_IDENT &&
+                    inner->as.access.member) {
+                    char key[128];
+                    snprintf(key, sizeof key, "%s.%s",
+                             inner->as.access.member, node->as.access.member);
+                    const char *vname = inner->as.access.object->as.name;
+                    int fr = field_lookup(vname, key);
+                    if (fr >= 0) return fr;
+                    fr = new_vreg(f);
+                    field_bind(vname, key, fr);
+                    func_emit(f, IR_IMM, fr, -1, -1, 0, NULL);
+                    return fr;
+                }
+            }
+            return lower_expr(c, m, f, node->as.access.object);
+        }
+        case AST_INDEX: {
+
+            if (node->as.access.object && node->as.access.object->kind == AST_IDENT) {
+                int base = 0, alen = 0;
+                if (array_find(node->as.access.object->as.name, &base, &alen)) {
+                    if (node->as.access.index && node->as.access.index->kind == AST_INT_LIT) {
+                        long long idx = node->as.access.index->as.int_val;
+                        if (idx < 0 || idx >= alen) {
+                            /* force runtime trap for const OOB */
+                            int idxv = new_vreg(f);
+                            func_emit(f, IR_IMM, idxv, -1, -1, idx, NULL);
+                            int dst = new_vreg(f);
+                            /* IR_LOAD with b=alen triggers bounds check in emit */
+                            func_emit(f, IR_LOAD, dst, idxv, alen, base, NULL);
+                            return dst;
+                        }
+                        return base - (int)idx;
+                    }
+                    int idxv = lower_expr(c, m, f, node->as.access.index);
+                    int dst = new_vreg(f);
+                    /* a=index, b=len, imm=base slot — emit does bounds + load */
+                    func_emit(f, IR_LOAD, dst, idxv, alen, base, NULL);
+                    return dst;
+                }
+            }
+
+            {
+                int ptr = lower_expr(c, m, f, node->as.access.object);
+                int idxv = lower_expr(c, m, f, node->as.access.index);
+                int eight = new_vreg(f);
+                int off = new_vreg(f);
+                int addr = new_vreg(f);
+                int dst = new_vreg(f);
+                func_emit(f, IR_IMM, eight, -1, -1, 8, NULL);
+                func_emit(f, IR_MUL, off, idxv, eight, 0, NULL);
+                func_emit(f, IR_ADD, addr, ptr, off, 0, NULL);
+                func_emit(f, IR_LOAD, dst, addr, 0, 0, NULL);
+                return dst;
+            }
+        }
+        case AST_BINARY: {
+            TokenType op = node->as.binary.op;
+
+            if (op == TOK_AND) {
+                int dst = new_vreg(f);
+                int falsy = new_label();
+                int end = new_label();
+                int L = lower_expr(c, m, f, node->as.binary.left);
+                func_emit(f, IR_COPY, dst, L, -1, 0, NULL);
+                func_emit(f, IR_JZ, -1, L, -1, falsy, NULL);
+                int R = lower_expr(c, m, f, node->as.binary.right);
+                func_emit(f, IR_COPY, dst, R, -1, 0, NULL);
+                func_emit(f, IR_JMP, -1, -1, -1, end, NULL);
+                func_emit(f, IR_LABEL, -1, -1, -1, falsy, NULL);
+                func_emit(f, IR_IMM, dst, -1, -1, 0, NULL);
+                func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
+                return dst;
+            }
+            if (op == TOK_OR) {
+                int dst = new_vreg(f);
+                int truthy = new_label();
+                int end = new_label();
+                int L = lower_expr(c, m, f, node->as.binary.left);
+                func_emit(f, IR_COPY, dst, L, -1, 0, NULL);
+                func_emit(f, IR_JNZ, -1, L, -1, truthy, NULL);
+                int R = lower_expr(c, m, f, node->as.binary.right);
+                func_emit(f, IR_COPY, dst, R, -1, 0, NULL);
+                func_emit(f, IR_JMP, -1, -1, -1, end, NULL);
+                func_emit(f, IR_LABEL, -1, -1, -1, truthy, NULL);
+                func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
+                return dst;
+            }
+
+            if ((op == TOK_PLUS || op == TOK_MINUS) &&
+                node->as.binary.left && node->as.binary.left->type &&
+                node->as.binary.left->type->kind == TYPE_PTR) {
+                int ptr = lower_expr(c, m, f, node->as.binary.left);
+                int idx = lower_expr(c, m, f, node->as.binary.right);
+                int eight = new_vreg(f);
+                int off = new_vreg(f);
+                int dst = new_vreg(f);
+                func_emit(f, IR_IMM, eight, -1, -1, 8, NULL);
+                func_emit(f, IR_MUL, off, idx, eight, 0, NULL);
+                func_emit(f, op == TOK_PLUS ? IR_ADD : IR_SUB, dst, ptr, off, 0, NULL);
+                return dst;
+            }
+
+            if (node->as.binary.left && node->as.binary.right &&
+                node->as.binary.left->kind == AST_INT_LIT &&
+                node->as.binary.right->kind == AST_INT_LIT) {
+                int64_t a = node->as.binary.left->as.int_val;
+                int64_t b = node->as.binary.right->as.int_val;
+                int64_t r = 0;
+                int ok = 1;
+                switch (op) {
+                    case TOK_PLUS:  r = a + b; break;
+                    case TOK_MINUS: r = a - b; break;
+                    case TOK_STAR:  r = a * b; break;
+                    case TOK_SLASH:
+                        if (b == 0) ok = 0;
+                        else if (a == INT64_MIN && b == -1) r = INT64_MIN;
+                        else r = a / b;
+                        break;
+                    case TOK_PERCENT:
+                        if (b == 0) ok = 0;
+                        else if (a == INT64_MIN && b == -1) r = 0;
+                        else r = a % b;
+                        break;
+                    case TOK_EQEQ: r = (a == b); break;
+                    case TOK_NEQ:  r = (a != b); break;
+                    case TOK_LT:   r = (a < b); break;
+                    case TOK_LTE:  r = (a <= b); break;
+                    case TOK_GT:   r = (a > b); break;
+                    case TOK_GTE:  r = (a >= b); break;
+                    case TOK_AND:  r = (a && b) ? 1 : 0; break;
+                    case TOK_OR:   r = (a || b) ? 1 : 0; break;
+                    case TOK_AMP:  r = a & b; break;
+                    case TOK_PIPE: r = a | b; break;
+                    case TOK_CARET:
+                    case TOK_CARET_BIT: r = a ^ b; break;
+                    case TOK_LSHIFT:
+                        if (b < 0 || b >= 64) ok = 0;
+                        else r = (int64_t)((uint64_t)a << (unsigned)b);
+                        break;
+                    case TOK_RSHIFT:
+                        if (b < 0 || b >= 64) ok = 0;
+                        else r = a >> b;
+                        break;
+                    default: ok = 0; break;
+                }
+                if (ok) {
+                    int dst = new_vreg(f);
+                    func_emit(f, IR_IMM, dst, -1, -1, r, NULL);
+                    return dst;
+                }
+            }
+            /* float arithmetic / compare */
+            {
+                Type *lt = node->as.binary.left ? node->as.binary.left->type : NULL;
+                Type *rt = node->as.binary.right ? node->as.binary.right->type : NULL;
+                Type *nt = node->type;
+                int lf = lt && (lt->kind == TYPE_FLOAT || lt->kind == TYPE_DOUBLE);
+                int rf = rt && (rt->kind == TYPE_FLOAT || rt->kind == TYPE_DOUBLE);
+                int nf = nt && (nt->kind == TYPE_FLOAT || nt->kind == TYPE_DOUBLE ||
+                               nt->kind == TYPE_BOOL);
+                if (lf || rf || (nf && (lf || rf))) {
+                    /* const fold float op float */
+                    if (node->as.binary.left && node->as.binary.right &&
+                        (node->as.binary.left->kind == AST_FLOAT_LIT ||
+                         node->as.binary.left->kind == AST_INT_LIT) &&
+                        (node->as.binary.right->kind == AST_FLOAT_LIT ||
+                         node->as.binary.right->kind == AST_INT_LIT)) {
+                        double a = node->as.binary.left->kind == AST_FLOAT_LIT
+                            ? node->as.binary.left->as.float_val
+                            : (double)node->as.binary.left->as.int_val;
+                        double b = node->as.binary.right->kind == AST_FLOAT_LIT
+                            ? node->as.binary.right->as.float_val
+                            : (double)node->as.binary.right->as.int_val;
+                        int is_cmp = 0;
+                        double r = 0;
+                        int ok = 1;
+                        switch (op) {
+                            case TOK_PLUS: r = a + b; break;
+                            case TOK_MINUS: r = a - b; break;
+                            case TOK_STAR: r = a * b; break;
+                            case TOK_SLASH:
+                                if (b == 0.0) ok = 0;
+                                else r = a / b;
+                                break;
+                            case TOK_EQEQ: is_cmp = 1; r = (a == b); break;
+                            case TOK_NEQ:  is_cmp = 1; r = (a != b); break;
+                            case TOK_LT:   is_cmp = 1; r = (a < b); break;
+                            case TOK_LTE:  is_cmp = 1; r = (a <= b); break;
+                            case TOK_GT:   is_cmp = 1; r = (a > b); break;
+                            case TOK_GTE:  is_cmp = 1; r = (a >= b); break;
+                            default: ok = 0; break;
+                        }
+                        if (ok) {
+                            int dst = new_vreg(f);
+                            if (is_cmp)
+                                func_emit(f, IR_IMM, dst, -1, -1, (int64_t)r, NULL);
+                            else {
+                                uint32_t bits = float_bits_from_f64(r);
+                                float_pool_add_bits(bits);
+                                func_emit(f, IR_FIMM, dst, -1, -1, (int64_t)(uint64_t)bits, NULL);
+                            }
+                            return dst;
+                        }
+                    }
+                    int L = lower_expr(c, m, f, node->as.binary.left);
+                    int R = lower_expr(c, m, f, node->as.binary.right);
+                    if (lt && !(lt->kind == TYPE_FLOAT || lt->kind == TYPE_DOUBLE)) {
+                        int t = new_vreg(f);
+                        func_emit(f, IR_I2F, t, L, -1, 0, NULL);
+                        L = t;
+                    }
+                    if (rt && !(rt->kind == TYPE_FLOAT || rt->kind == TYPE_DOUBLE)) {
+                        int t = new_vreg(f);
+                        func_emit(f, IR_I2F, t, R, -1, 0, NULL);
+                        R = t;
+                    }
+                    int dst = new_vreg(f);
+                    IrOp iop = IR_FADD;
+                    switch (op) {
+                        case TOK_PLUS:  iop = IR_FADD; break;
+                        case TOK_MINUS: iop = IR_FSUB; break;
+                        case TOK_STAR:  iop = IR_FMUL; break;
+                        case TOK_SLASH: iop = IR_FDIV; break;
+                        case TOK_EQEQ:  iop = IR_FCMPEQ; break;
+                        case TOK_NEQ:   iop = IR_FCMPNE; break;
+                        case TOK_LT:    iop = IR_FCMPLT; break;
+                        case TOK_LTE:   iop = IR_FCMPLE; break;
+                        case TOK_GT:    iop = IR_FCMPGT; break;
+                        case TOK_GTE:   iop = IR_FCMPGE; break;
+                        default: iop = IR_FADD; break;
+                    }
+                    func_emit(f, iop, dst, L, R, 0, NULL);
+                    return dst;
+                }
+            }
+            /* string compare by contents, not pointers */
+            {
+            Type *slt = node->as.binary.left ? node->as.binary.left->type : NULL;
+            Type *srt = node->as.binary.right ? node->as.binary.right->type : NULL;
+            if ((op == TOK_EQEQ || op == TOK_NEQ) &&
+                slt && srt && slt->kind == TYPE_STRING && srt->kind == TYPE_STRING) {
+                int L = lower_expr(c, m, f, node->as.binary.left);
+                int R = lower_expr(c, m, f, node->as.binary.right);
+                func_emit(f, IR_ARG, -1, L, -1, 0, NULL);
+                func_emit(f, IR_ARG, -1, R, -1, 1, NULL);
+                int cmp = new_vreg(f);
+                func_emit(f, IR_CALL, cmp, -1, -1, 2, "strcmp");
+                int dst = new_vreg(f);
+                int zero = new_vreg(f);
+                func_emit(f, IR_IMM, zero, -1, -1, 0, NULL);
+                func_emit(f, op == TOK_EQEQ ? IR_CMPEQ : IR_CMPNE, dst, cmp, zero, 0, NULL);
+                return dst;
+            }
+            }
+            int L = lower_expr(c, m, f, node->as.binary.left);
+            int R = lower_expr(c, m, f, node->as.binary.right);
+            int dst = new_vreg(f);
+            IrOp iop = IR_ADD;
+            switch (op) {
+                case TOK_PLUS:  iop = IR_ADD; break;
+                case TOK_MINUS: iop = IR_SUB; break;
+                case TOK_STAR:  iop = IR_MUL; break;
+                case TOK_SLASH: iop = IR_DIV; break;
+                case TOK_PERCENT: iop = IR_MOD; break;
+                case TOK_LSHIFT: iop = IR_SHL; break;
+                case TOK_RSHIFT: iop = IR_SHR; break;
+                case TOK_EQEQ:  iop = IR_CMPEQ; break;
+                case TOK_NEQ:   iop = IR_CMPNE; break;
+                case TOK_LT:    iop = IR_CMPLT; break;
+                case TOK_LTE:   iop = IR_CMPLE; break;
+                case TOK_GT:    iop = IR_CMPGT; break;
+                case TOK_GTE:   iop = IR_CMPGE; break;
+                case TOK_AND:   iop = IR_AND; break;
+                case TOK_OR:    iop = IR_OR; break;
+                case TOK_AMP:   iop = IR_BAND; break;
+                case TOK_PIPE:  iop = IR_BOR; break;
+                case TOK_CARET: case TOK_CARET_BIT: iop = IR_BXOR; break;
+                default: iop = IR_ADD; break;
+            }
+            func_emit(f, iop, dst, L, R, 0, NULL);
+            return dst;
+        }
+        case AST_DEREF: {
+
+            AstNode *p = node->as.access.object;
+            int ptr = lower_expr(c, m, f, p);
+            int r = new_vreg(f);
+            func_emit(f, IR_LOAD, r, ptr, 0, 0, NULL);
+            return r;
+        }
+        case AST_UNARY: {
+            AstNode *operand = node->as.binary.left ? node->as.binary.left : node->as.binary.right;
+
+            if (node->as.binary.op == TOK_AMP && operand && operand->kind == AST_IDENT) {
+                /* &function → function address */
+                if (operand->type && operand->type->kind == TYPE_FUNC && operand->as.name) {
+                    int r = new_vreg(f);
+                    func_emit(f, IR_LEA_FUNC, r, -1, -1, 0, operand->as.name);
+                    return r;
+                }
+                int abase = 0, alen = 0;
+                int lv;
+                if (array_find(operand->as.name, &abase, &alen))
+                    lv = abase;
+                else
+                    lv = local_get(f, operand->as.name);
+                int r = new_vreg(f);
+                func_emit(f, IR_LEA_LOCAL, r, lv, -1, 0, NULL);
+                return r;
+            }
+
+            if (node->as.binary.op == TOK_STAR && operand) {
+                int ptr = lower_expr(c, m, f, operand);
+                int r = new_vreg(f);
+                func_emit(f, IR_LOAD, r, ptr, 0, 0, NULL);
+                return r;
+            }
+
+            if (operand && operand->kind == AST_INT_LIT) {
+                int64_t v = operand->as.int_val;
+                if (node->as.binary.op == TOK_MINUS) {
+                    int dst = new_vreg(f);
+                    func_emit(f, IR_IMM, dst, -1, -1, -v, NULL);
+                    return dst;
+                }
+                if (node->as.binary.op == TOK_NOT || node->as.binary.op == TOK_BANG) {
+                    int dst = new_vreg(f);
+                    func_emit(f, IR_IMM, dst, -1, -1, v ? 0 : 1, NULL);
+                    return dst;
+                }
+            }
+            if (operand && operand->kind == AST_FLOAT_LIT && node->as.binary.op == TOK_MINUS) {
+                int dst = new_vreg(f);
+                uint32_t bits = float_bits_from_f64(-operand->as.float_val);
+                float_pool_add_bits(bits);
+                func_emit(f, IR_FIMM, dst, -1, -1, (int64_t)(uint64_t)bits, NULL);
+                return dst;
+            }
+            int src = lower_expr(c, m, f, operand);
+            int dst = new_vreg(f);
+            if (node->as.binary.op == TOK_MINUS) {
+                Type *ot = operand ? operand->type : NULL;
+                if ((ot && (ot->kind == TYPE_FLOAT || ot->kind == TYPE_DOUBLE)) ||
+                    (node->type && (node->type->kind == TYPE_FLOAT || node->type->kind == TYPE_DOUBLE)))
+                    func_emit(f, IR_FNEG, dst, src, -1, 0, NULL);
+                else
+                    func_emit(f, IR_NEG, dst, src, -1, 0, NULL);
+            } else if (node->as.binary.op == TOK_TILDE) {
+                func_emit(f, IR_BNOT, dst, src, -1, 0, NULL);
+            } else if (node->as.binary.op == TOK_NOT || node->as.binary.op == TOK_BANG) {
+                func_emit(f, IR_NOT, dst, src, -1, 0, NULL);
+            } else if (node->as.binary.op == TOK_BANG_BANG) {
+
+                int ok = new_label();
+                func_emit(f, IR_COPY, dst, src, -1, 0, NULL);
+                func_emit(f, IR_JNZ, -1, dst, -1, ok, NULL);
+
+                func_emit(f, IR_IMM, dst, -1, -1, 1, NULL);
+                func_emit(f, IR_CALL, dst, -1, -1, 0, "__rmox_exit");
+                func_emit(f, IR_LABEL, -1, -1, -1, ok, NULL);
+            } else if (node->as.binary.op == TOK_INC || node->as.binary.op == TOK_DEC) {
+                int one = new_vreg(f);
+                func_emit(f, IR_IMM, one, -1, -1, 1, NULL);
+                func_emit(f, node->as.binary.op == TOK_INC ? IR_ADD : IR_SUB, dst, src, one, 0, NULL);
+                if (operand && operand->kind == AST_IDENT) {
+                    int lr = local_get(f, operand->as.name);
+                    func_emit(f, IR_COPY, lr, dst, -1, 0, NULL);
+                } else if (operand && operand->kind == AST_MEMBER &&
+                           operand->as.access.object &&
+                           operand->as.access.object->kind == AST_IDENT &&
+                           operand->as.access.member) {
+                    int fr = field_lookup(operand->as.access.object->as.name,
+                                          operand->as.access.member);
+                    if (fr < 0) {
+                        fr = new_vreg(f);
+                        field_bind(operand->as.access.object->as.name,
+                                   operand->as.access.member, fr);
+                    }
+                    func_emit(f, IR_COPY, fr, dst, -1, 0, NULL);
+                }
+            } else {
+                func_emit(f, IR_COPY, dst, src, -1, 0, NULL);
+            }
+            return dst;
+        }
+        case AST_CALL: {
+            const char *fname = "unknown";
+            if (node->as.call.callee && node->as.call.callee->kind == AST_IDENT)
+                fname = node->as.call.callee->as.name;
+
+            if (fname && strcmp(fname, "strlen") == 0 && node->as.call.arg_count == 1 &&
+                node->as.call.args[0] && node->as.call.args[0]->kind == AST_STRING_LIT) {
+                const char *s = node->as.call.args[0]->as.str_val ? node->as.call.args[0]->as.str_val : "";
+                long long len = 0;
+                for (const char *p = s; *p; ) {
+                    if (p[0] == '\\' && p[1]) { len++; p += 2; }
+                    else { len++; p++; }
+                }
+                int dst = new_vreg(f);
+                func_emit(f, IR_IMM, dst, -1, -1, len, NULL);
+                return dst;
+            }
+
+            if (fname && strcmp(fname, "strcmp") == 0 && node->as.call.arg_count == 2 &&
+                node->as.call.args[0] && node->as.call.args[0]->kind == AST_STRING_LIT &&
+                node->as.call.args[1] && node->as.call.args[1]->kind == AST_STRING_LIT) {
+                const char *a = node->as.call.args[0]->as.str_val ? node->as.call.args[0]->as.str_val : "";
+                const char *b = node->as.call.args[1]->as.str_val ? node->as.call.args[1]->as.str_val : "";
+                int dst = new_vreg(f);
+                func_emit(f, IR_IMM, dst, -1, -1, (int64_t)strcmp(a, b), NULL);
+                return dst;
+            }
+
+            if (fname && strcmp(fname, "strbuf") == 0) {
+                int dst = new_vreg(f);
+                func_emit(f, IR_CALL, dst, -1, -1, 0, "__rmox_strbuf_ptr");
+                return dst;
+            }
+
+            if (fname && strcmp(fname, "len") == 0 && node->as.call.arg_count == 1) {
+                AstNode *arg = node->as.call.args[0];
+                int64_t n = -1;
+                if (arg && arg->kind == AST_IDENT && arg->as.name) {
+                    int base = 0, alen = 0;
+                    if (array_find(arg->as.name, &base, &alen))
+                        n = alen;
+                }
+                if (n < 0 && arg && arg->type && arg->type->kind == TYPE_ARRAY &&
+                    arg->type->array_size > 0)
+                    n = arg->type->array_size;
+                if (n < 0 && arg && arg->kind == AST_IDENT && arg->as.name) {
+                }
+                if (n >= 0) {
+                    int dst = new_vreg(f);
+                    func_emit(f, IR_IMM, dst, -1, -1, n, NULL);
+                    return dst;
+                }
+                int dst = new_vreg(f);
+                func_emit(f, IR_IMM, dst, -1, -1, 0, NULL);
+                return dst;
+            }
+
+            if (fname && strcmp(fname, "abs") == 0 && node->as.call.arg_count == 1) {
+                int64_t cv;
+                if (const_eval(node->as.call.args[0], &cv)) {
+                    int dst = new_vreg(f);
+                    func_emit(f, IR_IMM, dst, -1, -1, cv < 0 ? -cv : cv, NULL);
+                    return dst;
+                }
+                int v = lower_expr(c, m, f, node->as.call.args[0]);
+                int zero = new_vreg(f);
+                int cmp = new_vreg(f);
+                int neg = new_vreg(f);
+                int dst = new_vreg(f);
+                int pos = new_label();
+                int end = new_label();
+                func_emit(f, IR_IMM, zero, -1, -1, 0, NULL);
+                func_emit(f, IR_CMPLT, cmp, v, zero, 0, NULL);
+                func_emit(f, IR_JZ, -1, cmp, -1, pos, NULL);
+                func_emit(f, IR_NEG, neg, v, -1, 0, NULL);
+                func_emit(f, IR_COPY, dst, neg, -1, 0, NULL);
+                func_emit(f, IR_JMP, -1, -1, -1, end, NULL);
+                func_emit(f, IR_LABEL, -1, -1, -1, pos, NULL);
+                func_emit(f, IR_COPY, dst, v, -1, 0, NULL);
+                func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
+                return dst;
+            }
+
+            if (fname && (strcmp(fname, "min") == 0 || strcmp(fname, "max") == 0) &&
+                node->as.call.arg_count == 2) {
+                int64_t a, b;
+                if (const_eval(node->as.call.args[0], &a) &&
+                    const_eval(node->as.call.args[1], &b)) {
+                    int dst = new_vreg(f);
+                    long long r = (fname[1] == 'i')
+                        ? (a < b ? a : b) : (a > b ? a : b);
+                    func_emit(f, IR_IMM, dst, -1, -1, r, NULL);
+                    return dst;
+                }
+                int L = lower_expr(c, m, f, node->as.call.args[0]);
+                int R = lower_expr(c, m, f, node->as.call.args[1]);
+                int cmp = new_vreg(f);
+                int dst = new_vreg(f);
+                int take_l = new_label();
+                int end = new_label();
+                if (fname[1] == 'i')
+                    func_emit(f, IR_CMPLT, cmp, L, R, 0, NULL);
+                else
+                    func_emit(f, IR_CMPGT, cmp, L, R, 0, NULL);
+                func_emit(f, IR_JNZ, -1, cmp, -1, take_l, NULL);
+                func_emit(f, IR_COPY, dst, R, -1, 0, NULL);
+                func_emit(f, IR_JMP, -1, -1, -1, end, NULL);
+                func_emit(f, IR_LABEL, -1, -1, -1, take_l, NULL);
+                func_emit(f, IR_COPY, dst, L, -1, 0, NULL);
+                func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
+                return dst;
+            }
+
+            int abi = 0;
+            int n = node->as.call.arg_count;
+            for (int i = 0; i < n; i++) {
+                AstNode *arg = node->as.call.args[i];
+                Type *at = arg ? arg->type : NULL;
+                if (arg && arg->kind == AST_IDENT && arg->as.name && var_field_count(arg->as.name) > 0) {
+                    const char *tn = (at && at->kind == TYPE_STRUCT && at->name) ? at->name : NULL;
+                    int ti = tn ? type_layout_find(tn) : -1;
+                    if (ti < 0) ti = type_layout_find("Point");
+                    if (ti >= 0) {
+                        for (int j = 0; j < tl_nfields[ti]; j++) {
+                            int fr = field_lookup(arg->as.name, tl_fields[ti][j]);
+                            if (fr < 0) fr = new_vreg(f);
+                            func_emit(f, IR_ARG, -1, fr, -1, abi++, NULL);
+                        }
+                        continue;
+                    }
+                    int fx = field_lookup(arg->as.name, "x");
+                    int fy = field_lookup(arg->as.name, "y");
+                    if (fx >= 0) func_emit(f, IR_ARG, -1, fx, -1, abi++, NULL);
+                    if (fy >= 0) func_emit(f, IR_ARG, -1, fy, -1, abi++, NULL);
+                    if (fx >= 0 || fy >= 0) continue;
+                }
+                if (arg && arg->kind == AST_STRUCT_LIT && at && at->kind == TYPE_STRUCT && at->name) {
+                    int ti = type_layout_find(at->name);
+                    int nfields = ti >= 0 ? tl_nfields[ti] : arg->as.block.stmt_count;
+                    for (int j = 0; j < nfields; j++) {
+                        int fr = new_vreg(f);
+                        if (j < arg->as.block.stmt_count && arg->as.block.stmts[j]) {
+                            int v = lower_expr(c, m, f, arg->as.block.stmts[j]);
+                            func_emit(f, IR_COPY, fr, v, -1, 0, NULL);
+                        } else {
+                            func_emit(f, IR_IMM, fr, -1, -1, 0, NULL);
+                        }
+                        func_emit(f, IR_ARG, -1, fr, -1, abi++, NULL);
+                    }
+                    continue;
+                }
+                int ar = lower_expr(c, m, f, arg);
+                func_emit(f, IR_ARG, -1, ar, -1, abi++, NULL);
+            }
+            int dst = new_vreg(f);
+            /* indirect call through function pointer */
+            Type *ct = node->as.call.callee ? node->as.call.callee->type : NULL;
+            int is_fptr = ct && ct->kind == TYPE_PTR && ct->base && ct->base->kind == TYPE_FUNC;
+            if (is_fptr || (node->as.call.callee && node->as.call.callee->kind != AST_IDENT)) {
+                int fp = lower_expr(c, m, f, node->as.call.callee);
+                func_emit(f, IR_CALL_INDIRECT, dst, fp, -1, abi, NULL);
+            } else {
+                func_emit(f, IR_CALL, dst, -1, -1, abi, fname);
+            }
+            return dst;
+        }
+        case AST_OR_HANDLER: {
+            int ok = new_label();
+            int end = new_label();
+            int dst = new_vreg(f);
+            int v = lower_expr(c, m, f, node->as.binary.left);
+            func_emit(f, IR_COPY, dst, v, -1, 0, NULL);
+            func_emit(f, IR_JNZ, -1, v, -1, ok, NULL);
+            if (node->as.binary.right)
+                lower_stmt(c, m, f, node->as.binary.right);
+            func_emit(f, IR_IMM, dst, -1, -1, 0, NULL);
+            func_emit(f, IR_JMP, -1, -1, -1, end, NULL);
+            func_emit(f, IR_LABEL, -1, -1, -1, ok, NULL);
+            func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
+            return dst;
+        }
+        case AST_AWAIT: {
+
+            func_emit(f, IR_COMMENT, -1, -1, -1, 0, "await");
+            int h = -1;
+            if (node->as.ret_expr)
+                h = lower_expr(c, m, f, node->as.ret_expr);
+            else {
+                h = new_vreg(f);
+                func_emit(f, IR_IMM, h, -1, -1, 0, NULL);
+            }
+            func_emit(f, IR_ARG, -1, h, -1, 0, NULL);
+            int dst = new_vreg(f);
+            func_emit(f, IR_CALL, dst, -1, -1, 1, "__rmox_await");
+            return dst;
+        }
+        case AST_SPAWN: {
+
+            func_emit(f, IR_COMMENT, -1, -1, -1, 0, "spawn");
+            AstNode *e = node->as.ret_expr;
+            int handle = new_vreg(f);
+            if (e && e->kind == AST_CALL) {
+                int slot = new_vreg(f);
+                func_emit(f, IR_CALL, slot, -1, -1, 0, "__rmox_task_reserve");
+                int pid = new_vreg(f);
+                func_emit(f, IR_CALL, pid, -1, -1, 0, "__rmox_fork");
+                int is_child = new_label();
+                int done = new_label();
+                func_emit(f, IR_JZ, -1, pid, -1, is_child, NULL);
+
+                func_emit(f, IR_ARG, -1, slot, -1, 0, NULL);
+                func_emit(f, IR_ARG, -1, pid, -1, 1, NULL);
+                func_emit(f, IR_CALL, -1, -1, -1, 2, "__rmox_task_set_pid");
+                func_emit(f, IR_COPY, handle, slot, -1, 0, NULL);
+                func_emit(f, IR_JMP, -1, -1, -1, done, NULL);
+                func_emit(f, IR_LABEL, -1, -1, -1, is_child, NULL);
+                int rv = lower_expr(c, m, f, e);
+                func_emit(f, IR_ARG, -1, slot, -1, 0, NULL);
+                func_emit(f, IR_ARG, -1, rv, -1, 1, NULL);
+                func_emit(f, IR_CALL, -1, -1, -1, 2, "__rmox_task_set_val");
+                {
+                    int z = new_vreg(f);
+                    func_emit(f, IR_IMM, z, -1, -1, 0, NULL);
+                    func_emit(f, IR_CALL, z, -1, -1, 0, "__rmox_exit");
+                }
+                func_emit(f, IR_LABEL, -1, -1, -1, done, NULL);
+            } else if (e) {
+                int rv = lower_expr(c, m, f, e);
+                func_emit(f, IR_ARG, -1, rv, -1, 0, NULL);
+                func_emit(f, IR_CALL, handle, -1, -1, 1, "__rmox_task_done");
+            } else {
+                func_emit(f, IR_IMM, handle, -1, -1, 0, NULL);
+            }
+            return handle;
+        }
+        case AST_ASSIGN: {
+            int val = lower_expr(c, m, f, node->as.assign.value);
+            AstNode *tgt = node->as.assign.target;
+            Type *tt = tgt ? tgt->type : NULL;
+            Type *vt = node->as.assign.value ? node->as.assign.value->type : NULL;
+            if (tt && vt) {
+                int tf = (tt->kind == TYPE_FLOAT || tt->kind == TYPE_DOUBLE);
+                int vf = (vt->kind == TYPE_FLOAT || vt->kind == TYPE_DOUBLE);
+                if (tf && !vf) {
+                    int t = new_vreg(f);
+                    func_emit(f, IR_I2F, t, val, -1, 0, NULL);
+                    val = t;
+                } else if (!tf && vf) {
+                    int t = new_vreg(f);
+                    func_emit(f, IR_F2I, t, val, -1, 0, NULL);
+                    val = t;
+                }
+            }
+            if (tgt && tgt->kind == AST_IDENT) {
+                int lr = local_get(f, tgt->as.name);
+                TokenType op = node->as.assign.op;
+                if (op != TOK_EQ) {
+                    int cur = lr;
+                    int dst = new_vreg(f);
+                    int use_f = tt && (tt->kind == TYPE_FLOAT || tt->kind == TYPE_DOUBLE);
+                    IrOp iop = use_f ? IR_FADD : IR_ADD;
+                    if (op == TOK_MINUS_EQ) iop = use_f ? IR_FSUB : IR_SUB;
+                    else if (op == TOK_STAR_EQ) iop = use_f ? IR_FMUL : IR_MUL;
+                    else if (op == TOK_SLASH_EQ) iop = use_f ? IR_FDIV : IR_DIV;
+                    else if (op == TOK_PERCENT_EQ) iop = IR_MOD;
+                    else if (op == TOK_LSHIFT_EQ) iop = IR_SHL;
+                    else if (op == TOK_RSHIFT_EQ) iop = IR_SHR;
+                    func_emit(f, iop, dst, cur, val, 0, NULL);
+                    func_emit(f, IR_COPY, lr, dst, -1, 0, NULL);
+                    return lr;
+                }
+                func_emit(f, IR_COPY, lr, val, -1, 0, NULL);
+                return lr;
+            }
+
+            if (tgt && (tgt->kind == AST_DEREF ||
+                        (tgt->kind == AST_UNARY && tgt->as.binary.op == TOK_STAR))) {
+                AstNode *pnode = (tgt->kind == AST_DEREF)
+                    ? tgt->as.access.object
+                    : (tgt->as.binary.left ? tgt->as.binary.left : tgt->as.binary.right);
+                int ptr = lower_expr(c, m, f, pnode);
+                func_emit(f, IR_STORE, -1, ptr, val, 0, strndup_own("ptr", 3));
+                return val;
+            }
+
+            if (tgt && tgt->kind == AST_INDEX &&
+                !(tgt->as.access.object && tgt->as.access.object->kind == AST_IDENT &&
+                  array_find(tgt->as.access.object->as.name, NULL, NULL))) {
+                int ptr = lower_expr(c, m, f, tgt->as.access.object);
+                int idxv = lower_expr(c, m, f, tgt->as.access.index);
+                int eight = new_vreg(f);
+                int off = new_vreg(f);
+                int addr = new_vreg(f);
+                func_emit(f, IR_IMM, eight, -1, -1, 8, NULL);
+                func_emit(f, IR_MUL, off, idxv, eight, 0, NULL);
+                func_emit(f, IR_ADD, addr, ptr, off, 0, NULL);
+                func_emit(f, IR_STORE, -1, addr, val, 0, strndup_own("ptr", 3));
+                return val;
+            }
+            if (tgt && tgt->kind == AST_MEMBER &&
+                tgt->as.access.object && tgt->as.access.object->kind == AST_IDENT &&
+                tgt->as.access.member) {
+                const char *vname = tgt->as.access.object->as.name;
+                int fr = field_lookup(vname, tgt->as.access.member);
+                if (fr < 0) {
+                    fr = new_vreg(f);
+                    field_bind(vname, tgt->as.access.member, fr);
+                    func_emit(f, IR_IMM, fr, -1, -1, 0, NULL);
+                }
+                TokenType op = node->as.assign.op;
+                if (op != TOK_EQ) {
+                    int dst = new_vreg(f);
+                    IrOp iop = IR_ADD;
+                    if (op == TOK_MINUS_EQ) iop = IR_SUB;
+                    else if (op == TOK_STAR_EQ) iop = IR_MUL;
+                    else if (op == TOK_SLASH_EQ) iop = IR_DIV;
+                    else if (op == TOK_PERCENT_EQ) iop = IR_MOD;
+                    func_emit(f, iop, dst, fr, val, 0, NULL);
+                    func_emit(f, IR_COPY, fr, dst, -1, 0, NULL);
+                    return fr;
+                }
+                func_emit(f, IR_COPY, fr, val, -1, 0, NULL);
+                return fr;
+            }
+
+            if (tgt && tgt->kind == AST_INDEX &&
+                tgt->as.access.object && tgt->as.access.object->kind == AST_IDENT) {
+                int base = 0, alen = 0;
+                if (array_find(tgt->as.access.object->as.name, &base, &alen)) {
+                    if (tgt->as.access.index && tgt->as.access.index->kind == AST_INT_LIT) {
+                        long long idx = tgt->as.access.index->as.int_val;
+                        if (idx >= 0 && idx < alen) {
+                            int slot = base - (int)idx;
+                            func_emit(f, IR_COPY, slot, val, -1, 0, NULL);
+                            return slot;
+                        }
+                    }
+                    int idxv = lower_expr(c, m, f, tgt->as.access.index);
+                    /* STORE with name=alen string, imm=base → bounds in emit */
+                    char alen_buf[32];
+                    snprintf(alen_buf, sizeof alen_buf, "%d", alen);
+                    func_emit(f, IR_STORE, -1, idxv, val, base, strndup_own(alen_buf, strlen(alen_buf)));
+                    return val;
+                }
+            }
+            return val;
+        }
+        default: {
+            int r = new_vreg(f);
+            func_emit(f, IR_IMM, r, -1, -1, 0, NULL);
+            return r;
+        }
+    }
+}
+
