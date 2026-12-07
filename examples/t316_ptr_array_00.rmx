@@ -1,0 +1,15 @@
+func main() {
+    var array int [4] a = {87, 10, 91, 78};
+    var ptr[int] p = &a;
+    print_int(p^);
+    print(" ");
+    print_int(p[2]);
+    print(" ");
+    p[1] = 117;
+    print_int(a[1]);
+    print(" ");
+    var ptr[int] q = p + 3;
+    print_int(q^);
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,12 @@
+func void bump(ptr[int] p, int k) {
+    p^ = p^ + k;
+}
+
+func main() {
+    var int x = 26;
+    bump(&x, 6);
+    bump(&x, 6);
+    print_int(x);
+    print("\n");
+    return 0;
+}

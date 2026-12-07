@@ -1,0 +1,16 @@
+gen func int seq() {
+    yield 65;
+    yield 73;
+    yield 56;
+    return 0;
+}
+
+func main() {
+    print_int(seq());
+    print(" ");
+    print_int(seq());
+    print(" ");
+    print_int(seq());
+    print("\n");
+    return 0;
+}

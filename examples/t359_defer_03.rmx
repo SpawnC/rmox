@@ -1,0 +1,12 @@
+func main() {
+    print("start\n");
+    {
+        defer print("d0\n");
+        defer print("d1\n");
+        defer print("d2\n");
+        defer print("d3\n");
+        print("body\n");
+    }
+    print("end\n");
+    return 0;
+}

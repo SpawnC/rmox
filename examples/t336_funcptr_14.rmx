@@ -1,0 +1,25 @@
+func int add(int a, int b) {
+    return a + b;
+}
+
+func int mul(int a, int b) {
+    return a * b;
+}
+
+func int apply(ptr[func(int, int) -> int] f, int x, int y) {
+    return f(x, y);
+}
+
+func main() {
+    var ptr[func(int, int) -> int] op = add;
+    print_int(op(12, 18));
+    print(" ");
+    op = mul;
+    print_int(op(12, 18));
+    print(" ");
+    print_int(apply(add, 12, 18));
+    print(" ");
+    print_int(apply(&mul, 12, 18));
+    print("\n");
+    return 0;
+}

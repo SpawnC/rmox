@@ -1,0 +1,13 @@
+func main() {
+    var string s = "omega";
+    var string t = "beta";
+    print(s);
+    print(" ");
+    print_int(strlen(s));
+    print(" ");
+    if (s == t) { print("same"); } else { print("diff"); }
+    print(" ");
+    print_int(strcmp(s, s));
+    print("\n");
+    return 0;
+}
