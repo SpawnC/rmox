@@ -398,12 +398,14 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 const char *cn = (call->as.call.callee && call->as.call.callee->kind == AST_IDENT)
                     ? call->as.call.callee->as.name : NULL;
                 int n = call->as.call.arg_count;
-                for (int ai = 0; ai < n; ai++) {
-                    int ar = lower_expr(c, m, f, call->as.call.args[ai]);
-                    func_emit(f, IR_ARG, -1, ar, -1, ai, NULL);
-                }
+                int margs[16];
+                int mn = n < 16 ? n : 16;
+                for (int ai = 0; ai < mn; ai++)
+                    margs[ai] = lower_expr(c, m, f, call->as.call.args[ai]);
+                for (int ai = 0; ai < mn; ai++)
+                    func_emit(f, IR_ARG, -1, margs[ai], -1, ai, NULL);
                 int dst = new_vreg(f);
-                func_emit(f, IR_CALL, dst, -1, -1, n, cn ? cn : "unknown");
+                func_emit(f, IR_CALL, dst, -1, -1, mn, cn ? cn : "unknown");
                 static int tmp_id = 0;
                 char tname[64];
                 snprintf(tname, sizeof tname, "$ret%d", tmp_id++);
@@ -956,9 +958,15 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 return dst;
             }
 
-            int abi = 0;
+            /*
+             * Two-phase call lowering: evaluate ALL args first (so nested
+             * calls finish and do not interleave IR_ARG into arg_buf), then
+             * emit IR_ARG sequence, then IR_CALL.
+             */
             int n = node->as.call.arg_count;
-            for (int i = 0; i < n; i++) {
+            int arg_vs[64];
+            int arg_nslots = 0;
+            for (int i = 0; i < n && arg_nslots < 64; i++) {
                 AstNode *arg = node->as.call.args[i];
                 Type *at = arg ? arg->type : NULL;
                 if (arg && arg->kind == AST_IDENT && arg->as.name && var_field_count(arg->as.name) > 0) {
@@ -966,23 +974,23 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     int ti = tn ? type_layout_find(tn) : -1;
                     if (ti < 0) ti = type_layout_find("Point");
                     if (ti >= 0) {
-                        for (int j = 0; j < tl_nfields[ti]; j++) {
+                        for (int j = 0; j < tl_nfields[ti] && arg_nslots < 64; j++) {
                             int fr = field_lookup(arg->as.name, tl_fields[ti][j]);
                             if (fr < 0) fr = new_vreg(f);
-                            func_emit(f, IR_ARG, -1, fr, -1, abi++, NULL);
+                            arg_vs[arg_nslots++] = fr;
                         }
                         continue;
                     }
                     int fx = field_lookup(arg->as.name, "x");
                     int fy = field_lookup(arg->as.name, "y");
-                    if (fx >= 0) func_emit(f, IR_ARG, -1, fx, -1, abi++, NULL);
-                    if (fy >= 0) func_emit(f, IR_ARG, -1, fy, -1, abi++, NULL);
+                    if (fx >= 0 && arg_nslots < 64) arg_vs[arg_nslots++] = fx;
+                    if (fy >= 0 && arg_nslots < 64) arg_vs[arg_nslots++] = fy;
                     if (fx >= 0 || fy >= 0) continue;
                 }
                 if (arg && arg->kind == AST_STRUCT_LIT && at && at->kind == TYPE_STRUCT && at->name) {
                     int ti = type_layout_find(at->name);
                     int nfields = ti >= 0 ? tl_nfields[ti] : arg->as.block.stmt_count;
-                    for (int j = 0; j < nfields; j++) {
+                    for (int j = 0; j < nfields && arg_nslots < 64; j++) {
                         int fr = new_vreg(f);
                         if (j < arg->as.block.stmt_count && arg->as.block.stmts[j]) {
                             int v = lower_expr(c, m, f, arg->as.block.stmts[j]);
@@ -990,13 +998,16 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         } else {
                             func_emit(f, IR_IMM, fr, -1, -1, 0, NULL);
                         }
-                        func_emit(f, IR_ARG, -1, fr, -1, abi++, NULL);
+                        arg_vs[arg_nslots++] = fr;
                     }
                     continue;
                 }
                 int ar = lower_expr(c, m, f, arg);
-                func_emit(f, IR_ARG, -1, ar, -1, abi++, NULL);
+                arg_vs[arg_nslots++] = ar;
             }
+            for (int i = 0; i < arg_nslots; i++)
+                func_emit(f, IR_ARG, -1, arg_vs[i], -1, i, NULL);
+            int abi = arg_nslots;
             int dst = new_vreg(f);
             /* indirect call through function pointer */
             Type *ct = node->as.call.callee ? node->as.call.callee->type : NULL;
@@ -1110,6 +1121,9 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     else if (op == TOK_PERCENT_EQ) iop = IR_MOD;
                     else if (op == TOK_LSHIFT_EQ) iop = IR_SHL;
                     else if (op == TOK_RSHIFT_EQ) iop = IR_SHR;
+                    else if (op == TOK_AMP_EQ) iop = IR_BAND;
+                    else if (op == TOK_PIPE_EQ) iop = IR_BOR;
+                    else if (op == TOK_CARET_EQ) iop = IR_BXOR;
                     func_emit(f, iop, dst, cur, val, 0, NULL);
                     func_emit(f, IR_COPY, lr, dst, -1, 0, NULL);
                     return lr;
@@ -1160,6 +1174,11 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     else if (op == TOK_STAR_EQ) iop = IR_MUL;
                     else if (op == TOK_SLASH_EQ) iop = IR_DIV;
                     else if (op == TOK_PERCENT_EQ) iop = IR_MOD;
+                    else if (op == TOK_LSHIFT_EQ) iop = IR_SHL;
+                    else if (op == TOK_RSHIFT_EQ) iop = IR_SHR;
+                    else if (op == TOK_AMP_EQ) iop = IR_BAND;
+                    else if (op == TOK_PIPE_EQ) iop = IR_BOR;
+                    else if (op == TOK_CARET_EQ) iop = IR_BXOR;
                     func_emit(f, iop, dst, fr, val, 0, NULL);
                     func_emit(f, IR_COPY, fr, dst, -1, 0, NULL);
                     return fr;
@@ -1197,4 +1216,3 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
         }
     }
 }
-
