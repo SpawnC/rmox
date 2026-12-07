@@ -2,6 +2,7 @@
 #ifndef RMOX_COMPILER_H
 #define RMOX_COMPILER_H
 
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,8 +12,8 @@
 #include <stdarg.h>
 
 #define RMOX_VERSION_MAJOR 1
-#define RMOX_VERSION_MINOR 6
-#define RMOX_VERSION_STRING "1.6"
+#define RMOX_VERSION_MINOR 7
+#define RMOX_VERSION_STRING "1.7"
 
 
 typedef enum {
@@ -297,6 +298,7 @@ struct AstNode {
     int line;
     int col;
     Type *type;
+    const char *source_file; /* originating file (imports) */
 
     union {
 
