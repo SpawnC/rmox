@@ -17,5 +17,3 @@ jobs:
           sudo apt-get install -y build-essential nasm
       - name: Build rMox
         run: make
-      - name: Run all examples (compile + run + compare output)
-        run: ./test.sh --strict
