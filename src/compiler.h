@@ -2,7 +2,6 @@
 #ifndef RMOX_COMPILER_H
 #define RMOX_COMPILER_H
 
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,8 +11,8 @@
 #include <stdarg.h>
 
 #define RMOX_VERSION_MAJOR 1
-#define RMOX_VERSION_MINOR 7
-#define RMOX_VERSION_STRING "1.7"
+#define RMOX_VERSION_MINOR 8
+#define RMOX_VERSION_STRING "1.8"
 
 
 typedef enum {
@@ -52,6 +51,7 @@ typedef enum {
     TOK_REALLOC,
     TOK_DEFER,
     TOK_NULL,
+    TOK_ZERO,
     TOK_SIZEOF,
     TOK_TYPEOF,
     TOK_ADD,
