@@ -24,7 +24,7 @@ bool type_equal(Type *a, Type *b) {
         (a->kind == TYPE_INT && b->kind == TYPE_ENUM))
         return true;
 
-    /* any / voidptr are compatible with each other */
+        // any / voidptr are compatible with each other
     if (is_voidptr_type(a) && is_voidptr_type(b))
         return true;
 
@@ -54,38 +54,47 @@ bool type_equal(Type *a, Type *b) {
         case TYPE_STRUCT:
         case TYPE_ENUM:
             if (a->name && b->name) return strcmp(a->name, b->name) == 0;
-            return true;
+                        // unnamed: equal only if same pointer identity
+            return a == b;
         default:
             return true;
     }
 }
 
-/* Assignment compatibility: func decays to matching func ptr; any/voidptr <-> any ptr */
+// Assignment compatibility: func decays to matching func ptr; any/voidptr <-> any ptr
 static int type_assignable(Type *dst, Type *src) {
     if (!dst || !src) return 0;
     if (type_equal(dst, src)) return 1;
-    /* char ↔ int ↔ bool */
+        // char ↔ int ↔ bool
     {
         int di = dst->kind == TYPE_INT || dst->kind == TYPE_CHAR || dst->kind == TYPE_BOOL;
         int si = src->kind == TYPE_INT || src->kind == TYPE_CHAR || src->kind == TYPE_BOOL;
         if (di && si) return 1;
     }
-    /* string ↔ ptr (C-string style) */
+        // string ↔ ptr (C-string style)
     if ((dst->kind == TYPE_STRING && src->kind == TYPE_PTR) ||
         (dst->kind == TYPE_PTR && src->kind == TYPE_STRING))
         return 1;
-    /* function value -> function pointer of same signature */
+        // zero (int 0) → pointer / string
+    if (src->kind == TYPE_INT && (dst->kind == TYPE_PTR || dst->kind == TYPE_STRING))
+        return 1;
+        // anonymous struct literal → named struct
+    if (dst->kind == TYPE_STRUCT && src->kind == TYPE_STRUCT) {
+        if (dst->name && !src->name) return 1;
+        if (src->name && dst->name && strcmp(src->name, dst->name) == 0) return 1;
+    }
+        // function value -> function pointer of same signature
     if (is_func_ptr_type(dst) && src->kind == TYPE_FUNC)
         return type_equal(dst->base, src);
     if (is_func_ptr_type(src) && dst->kind == TYPE_FUNC)
         return type_equal(src->base, dst);
-    /* any / voidptr accepts any pointer; any pointer accepts voidptr with care */
+        // any / voidptr accepts any pointer; any pointer accepts voidptr with care
     if (is_voidptr_type(dst) && src->kind == TYPE_PTR) return 1;
     if (is_voidptr_type(src) && dst->kind == TYPE_PTR) return 1;
-    /* null/voidptr can initialize int (as 0) */
+        // null/voidptr can initialize int (as 0)
     if (is_voidptr_type(src) && (dst->kind == TYPE_INT || dst->kind == TYPE_BOOL || dst->kind == TYPE_CHAR))
         return 1;
-    /* float/int handled elsewhere */
+        // float/int handled elsewhere
     return 0;
 }
 
@@ -104,7 +113,7 @@ const char *type_name(Type *t) {
             if (t->name && (strcmp(t->name, "any") == 0 || strcmp(t->name, "voidptr") == 0))
                 return t->name;
             if (t->base && t->base->kind == TYPE_FUNC) {
-                /* ptr[func(...)->T] */
+                                // ptr[func(...)->T]
                 Type *f = t->base;
                 char inner[400];
                 int n = 0;
@@ -272,8 +281,11 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             node->type = type_new(TYPE_BOOL);
             return node->type;
         case AST_NULL:
+                        // keyword "null"/"NULL" path — moral error; use zero instead
+            diag_moral(c, node, "r5",
+                "What kind of nonsense is that? It's not 1972 anymore (use zero)");
             node->type = type_new(TYPE_PTR);
-            node->type->base = type_new(TYPE_VOID);  /* voidptr / null */
+            node->type->base = type_new(TYPE_VOID);
             return node->type;
 
         case AST_STRUCT_LIT:
@@ -386,11 +398,11 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                                        node->as.binary.left);
             if (node->as.binary.op == TOK_AMP) {
                 Type *p = type_new(TYPE_PTR);
-                /* &func -> ptr[func signature] */
+                                // &func -> ptr[func signature]
                 if (t && t->kind == TYPE_FUNC)
                     p->base = t;
                 else if (t && t->kind == TYPE_ARRAY && t->base)
-                    p->base = t->base;  /* &array decays to ptr to element */
+                    p->base = t->base;  // &array decays to ptr to element
                 else
                     p->base = t;
                 node->type = p;
@@ -454,7 +466,7 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             }
 
 
-            /* call through function pointer: ptr[func(...)] */
+                        // call through function pointer: ptr[func(...)]
             if (callee_t && callee_t->kind == TYPE_PTR && callee_t->base &&
                 callee_t->base->kind == TYPE_FUNC) {
                 Type *ft = callee_t->base;
@@ -616,7 +628,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                             type_name(ty), type_name(it));
                     }
                 }
-                /* array length vs initializer element count */
+                                // array length vs initializer element count
                 if (ty && ty->kind == TYPE_ARRAY && ty->array_size > 0 &&
                     node->as.var_decl.init &&
                     node->as.var_decl.init->kind == AST_STRUCT_LIT) {
@@ -641,7 +653,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                               node->as.func.return_type : type_new(TYPE_VOID);
             ft->param_count = node->as.func.param_count;
             ft->param_types = node->as.func.param_types;
-            /* may already be registered in pass 1 */
+                        // may already be registered in pass 1
             Symbol *existing = node->as.func.name
                 ? symtab_lookup(&c->symbols, node->as.func.name) : NULL;
             if (!existing || existing->kind != SYM_FUNC)
@@ -675,7 +687,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
 
         case AST_BLOCK:
             symtab_push(&c->symbols);
-            /* pass 1: register all function signatures for mutual recursion */
+                        // pass 1: register all function signatures for mutual recursion
             for (int i = 0; i < node->as.block.stmt_count; i++) {
                 AstNode *s = node->as.block.stmts[i];
                 if (!s || s->kind != AST_FUNC_DECL) continue;
