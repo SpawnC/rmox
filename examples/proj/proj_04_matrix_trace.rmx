@@ -1,0 +1,19 @@
+/* След и сумма элементов матрицы 3x3 */
+func int idx(int r, int c) { return r * 3 + c; }
+func main() {
+    var array int [9] m = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+    var int trace = 0;
+    var int total = 0;
+    for (var int r = 0; r < 3; r++) {
+        trace += m[idx(r, r)];
+        for (var int c = 0; c < 3; c++) {
+            total += m[idx(r, c)];
+        }
+    }
+    print("trace=");
+    print_int(trace);
+    print(" total=");
+    print_int(total);
+    print("\n");
+    return 0;
+}

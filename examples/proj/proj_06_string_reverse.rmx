@@ -1,0 +1,17 @@
+/* Переворот строки через strbuf */
+func main() {
+    var string s = "rmox";
+    var int n = strlen(s);
+    var ptr[int] out = strbuf();
+    var int i = n - 1;
+    while (i >= 0) {
+        var char c = s[i];
+        strcat(out, &c);
+        i--;
+    }
+    print(s);
+    print(" -> ");
+    print(out);
+    print("\n");
+    return 0;
+}

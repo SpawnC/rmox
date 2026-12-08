@@ -1,0 +1,17 @@
+/* Частоты букв в слове (только a..e) */
+func main() {
+    var string word = "abacadabe";
+    var array int [5] f = {0, 0, 0, 0, 0};
+    for (var int i = 0; i < strlen(word); i++) {
+        var int k = word[i] - 'a';
+        if (k >= 0 and k < 5) { f[k]++; }
+    }
+    for (var int k = 0; k < 5; k++) {
+        print_char('a' + k);
+        print("=");
+        print_int(f[k]);
+        print(" ");
+    }
+    print("\n");
+    return 0;
+}

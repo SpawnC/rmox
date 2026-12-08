@@ -1,0 +1,22 @@
+/* Оценка по баллу через switch по десяткам */
+func main() {
+    var array int [5] scores = {95, 72, 58, 88, 41};
+    for (var int s in scores) {
+        var int tens = s / 10;
+        print_int(s);
+        print(" -> ");
+        switch (tens) {
+            case 10, 9:
+                print("A\n");
+            case 8:
+                print("B\n");
+            case 7:
+                print("C\n");
+            case 6:
+                print("D\n");
+            default:
+                print("F\n");
+        }
+    }
+    return 0;
+}

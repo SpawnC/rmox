@@ -1,0 +1,17 @@
+/* Генератор квадратов через yield */
+gen func int squares() {
+    var int i = 1;
+    while (i <= 5) {
+        yield i * i;
+        i++;
+    }
+    return 0;
+}
+func main() {
+    for (var int k = 0; k < 5; k++) {
+        print_int(squares());
+        print(" ");
+    }
+    print("\n");
+    return 0;
+}

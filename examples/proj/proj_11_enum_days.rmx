@@ -1,0 +1,20 @@
+/* Дни недели как enum, подсчёт выходных */
+enum Day {
+    Mon, Tue, Wed, Thu, Fri, Sat = 5, Sun
+}
+func int is_weekend(int d) {
+    if (d == Sat or d == Sun) { return 1; }
+    return 0;
+}
+func main() {
+    var int weekend = 0;
+    for (var int d = Mon; d <= Sun; d++) {
+        weekend += is_weekend(d);
+    }
+    print("weekend days: ");
+    print_int(weekend);
+    print("\nSun value: ");
+    print_int(Sun);
+    print("\n");
+    return 0;
+}

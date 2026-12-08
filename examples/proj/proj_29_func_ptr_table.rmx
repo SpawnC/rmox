@@ -1,0 +1,16 @@
+/* Таблица операций через указатели на функции */
+func int add(int a, int b) { return a + b; }
+func int sub(int a, int b) { return a - b; }
+func int mul(int a, int b) { return a * b; }
+func main() {
+    var ptr[func(int, int) -> int] f = add;
+    print_int(f(9, 4));
+    print(" ");
+    f = sub;
+    print_int(f(9, 4));
+    print(" ");
+    f = mul;
+    print_int(f(9, 4));
+    print("\n");
+    return 0;
+}

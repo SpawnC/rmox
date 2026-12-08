@@ -1,0 +1,18 @@
+/* Шифр Цезаря для строчных латинских букв */
+func char shift(char c, int k) {
+    if (c < 'a' or c > 'z') { return c; }
+    return (c - 'a' + k) % 26 + 'a';
+}
+func main() {
+    var string msg = "hello";
+    var ptr[int] out = strbuf();
+    for (var int i = 0; i < strlen(msg); i++) {
+        var char c = shift(msg[i], 3);
+        strcat(out, &c);
+    }
+    print(msg);
+    print(" -> ");
+    print(out);
+    print("\n");
+    return 0;
+}

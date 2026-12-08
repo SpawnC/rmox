@@ -1,0 +1,14 @@
+/* Два асинхронных вычисления и сумма результатов */
+async func int slow_sq(int n) {
+    return n * n;
+}
+func main() {
+    var int a = spawn slow_sq(7);
+    var int b = spawn slow_sq(12);
+    var int ra = await a;
+    var int rb = await b;
+    print("sum of squares = ");
+    print_int(ra + rb);
+    print("\n");
+    return 0;
+}

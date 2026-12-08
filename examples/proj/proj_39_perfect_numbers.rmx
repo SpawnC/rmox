@@ -1,0 +1,19 @@
+/* Совершенные числа до 500 */
+func int divsum(int n) {
+    var int s = 0;
+    for (var int d = 1; d < n; d++) {
+        if (n % d == 0) { s += d; }
+    }
+    return s;
+}
+func main() {
+    print("perfect: ");
+    for (var int n = 2; n < 500; n++) {
+        if (divsum(n) == n) {
+            print_int(n);
+            print(" ");
+        }
+    }
+    print("\n");
+    return 0;
+}

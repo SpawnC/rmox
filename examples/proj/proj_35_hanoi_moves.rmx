@@ -1,0 +1,25 @@
+/* Количество ходов в ханойских башнях и порядок первых ходов */
+func int moves(int n) {
+    if (n == 0) { return 0; }
+    return 2 * moves(n - 1) + 1;
+}
+func void hanoi(int n, int from, int to, int via, ptr[int] cnt) {
+    if (n == 0) { return; }
+    hanoi(n - 1, from, via, to, cnt);
+    if (cnt^ < 3) {
+        print_int(from);
+        print("->");
+        print_int(to);
+        print(" ");
+    }
+    cnt^ = cnt^ + 1;
+    hanoi(n - 1, via, to, from, cnt);
+}
+func main() {
+    var int c = 0;
+    hanoi(3, 1, 3, 2, &c);
+    print("\nmoves(5)=");
+    print_int(moves(5));
+    print("\n");
+    return 0;
+}

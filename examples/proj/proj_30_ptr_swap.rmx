@@ -1,0 +1,16 @@
+/* Обмен значений через указатели */
+func void swap(ptr[int] a, ptr[int] b) {
+    var int t = a^;
+    a^ = b^;
+    b^ = t;
+}
+func main() {
+    var int x = 11;
+    var int y = 29;
+    swap(&x, &y);
+    print_int(x);
+    print(" ");
+    print_int(y);
+    print("\n");
+    return 0;
+}

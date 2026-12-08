@@ -1,0 +1,17 @@
+/* Число в римскую запись (небольшие значения) */
+func void put_roman(int n) {
+    while (n >= 10) { print("X"); n -= 10; }
+    if (n == 9) { print("IX"); return; }
+    if (n >= 5) { print("V"); n -= 5; }
+    if (n == 4) { print("IV"); return; }
+    while (n >= 1) { print("I"); n--; }
+}
+func main() {
+    for (var int v = 1; v <= 15; v++) {
+        print_int(v);
+        print(" = ");
+        put_roman(v);
+        print("\n");
+    }
+    return 0;
+}

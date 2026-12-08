@@ -1,0 +1,17 @@
+/* Гистограмма по значениям от 0 до 4 */
+func main() {
+    var array int [10] data = {2, 0, 3, 3, 1, 4, 3, 0, 2, 2};
+    var array int [5] cnt = {0, 0, 0, 0, 0};
+    for (var int v in data) {
+        cnt[v]++;
+    }
+    for (var int k = 0; k < 5; k++) {
+        print_int(k);
+        print(": ");
+        for (var int j = 0; j < cnt[k]; j++) {
+            print("*");
+        }
+        print("\n");
+    }
+    return 0;
+}

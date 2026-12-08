@@ -1,0 +1,21 @@
+/* Длины нескольких слов и самое длинное */
+func main() {
+    var array string [4] words = {"rmox", "compiler", "fast", "x"};
+    var int best = 0;
+    var string best_w = "";
+    for (var string w in words) {
+        var int n = strlen(w);
+        print(w);
+        print("=");
+        print_int(n);
+        print("\n");
+        if (n > best) {
+            best = n;
+            best_w = w;
+        }
+    }
+    print("longest: ");
+    print(best_w);
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,15 @@
+/* Треугольник Паскаля на 6 строк */
+func int c(int n, int k) {
+    if (k == 0 or k == n) { return 1; }
+    return c(n - 1, k - 1) + c(n - 1, k);
+}
+func main() {
+    for (var int n = 0; n < 6; n++) {
+        for (var int k = 0; k <= n; k++) {
+            print_int(c(n, k));
+            print(" ");
+        }
+        print("\n");
+    }
+    return 0;
+}

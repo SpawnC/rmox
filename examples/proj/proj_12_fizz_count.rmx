@@ -1,0 +1,21 @@
+/* Считаем Fizz, Buzz и FizzBuzz до 100 */
+func main() {
+    var int fizz = 0;
+    var int buzz = 0;
+    var int both = 0;
+    for (var int i = 1; i <= 100; i++) {
+        var int f = i % 3 == 0;
+        var int b = i % 5 == 0;
+        if (f and b) { both++; }
+        elif (f) { fizz++; }
+        elif (b) { buzz++; }
+    }
+    print("fizz=");
+    print_int(fizz);
+    print(" buzz=");
+    print_int(buzz);
+    print(" both=");
+    print_int(both);
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,22 @@
+/* Площади фигур на структурах и функциях */
+struct Rect {
+    int w;
+    int h;
+}
+struct Square {
+    int side;
+}
+func int area_rect(Rect r) { return r.w * r.h; }
+func int area_sq(Square s) { return s.side * s.side; }
+func main() {
+    var Rect r = {4, 7};
+    var Square s = {5};
+    print("rect=");
+    print_int(area_rect(r));
+    print(" square=");
+    print_int(area_sq(s));
+    print(" total=");
+    print_int(area_rect(r) + area_sq(s));
+    print("\n");
+    return 0;
+}

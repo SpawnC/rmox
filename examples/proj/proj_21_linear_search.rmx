@@ -1,0 +1,18 @@
+/* Поиск максимума и позиции в массиве */
+func int find_max_pos(ptr[int] a, int n) {
+    var int pos = 0;
+    for (var int i = 1; i < n; i++) {
+        if (a[i] > a[pos]) { pos = i; }
+    }
+    return pos;
+}
+func main() {
+    var array int [7] data = {3, 19, -4, 27, 8, 27, 0};
+    var int p = find_max_pos(&data, 7);
+    print("max at ");
+    print_int(p);
+    print(" value ");
+    print_int(data[p]);
+    print("\n");
+    return 0;
+}

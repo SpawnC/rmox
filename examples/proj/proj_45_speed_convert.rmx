@@ -1,0 +1,14 @@
+/* Перевод скорости км/ч в м/с и обратно (целые, округление вниз) */
+func int to_ms(int kmh) { return kmh * 1000 / 3600; }
+func int to_kmh(int ms) { return ms * 3600 / 1000; }
+func main() {
+    for (var int v = 36; v <= 108; v += 36) {
+        print_int(v);
+        print(" km/h = ");
+        print_int(to_ms(v));
+        print(" m/s, back ");
+        print_int(to_kmh(to_ms(v)));
+        print("\n");
+    }
+    return 0;
+}

@@ -1,0 +1,18 @@
+/* Кодирование повторов в строке */
+func main() {
+    var string s = "aaabccdddd";
+    var int n = strlen(s);
+    var int i = 0;
+    while (i < n) {
+        var char c = s[i];
+        var int run = 0;
+        while (i < n and s[i] == c) {
+            run++;
+            i++;
+        }
+        print_int(run);
+        print_char(c);
+    }
+    print("\n");
+    return 0;
+}

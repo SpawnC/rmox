@@ -1,0 +1,25 @@
+func int steps(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+func main() {
+    var int best = 1;
+    var int best_steps = 0;
+    for (var int i = 1; i < 100; i++) {
+        var int s = steps(i);
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("start=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print("\n");
+    return 0;
+}
