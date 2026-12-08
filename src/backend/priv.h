@@ -68,3 +68,7 @@ extern AstNode *defer_nodes[MAX_IR_DEFER];
 extern int defer_n;
 
 #endif
+
+void ptr_target_bind(int vreg, const char *name);
+const char *ptr_target_lookup(int vreg);
+void ptr_targets_clear(void);
