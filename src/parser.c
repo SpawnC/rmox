@@ -374,6 +374,13 @@ static AstNode *parse_primary(Compiler *c) {
     if (match(c, TOK_NULL)) {
         return node_new(AST_NULL, tok.line, tok.col);
     }
+    /* zero — human null/zero (int 0; assignable to ptr/string in semantic) */
+    if (match(c, TOK_ZERO)) {
+        AstNode *n = node_new(AST_INT_LIT, tok.line, tok.col);
+        n->as.int_val = 0;
+        n->type = type_new(TYPE_INT);
+        return n;
+    }
     if (match(c, TOK_IDENT)) {
         char tmp[128];
         int nlen = tok.length < 127 ? tok.length : 127;
@@ -1269,7 +1276,6 @@ static AstNode *parse_declaration(Compiler *c) {
 
         consume(c, TOK_LBRACE, "expected '{' after struct name");
         while (!check(c, TOK_RBRACE) && !is_at_end(c)) {
-            /* recover from garbage tokens without spinning forever */
             if (check(c, TOK_RPAREN) || check(c, TOK_RBRACKET) || check(c, TOK_SEMI)) {
                 error_at(c, &c->current_token, "unexpected token in struct body");
                 advance(c);
@@ -1277,8 +1283,7 @@ static AstNode *parse_declaration(Compiler *c) {
             }
             Type *ft = parse_type(c);
             if (!ft || ft->kind == TYPE_ERROR) {
-                error_at(c, &c->current_token, "expected field type in struct");
-                /* skip one token to guarantee progress */
+                error_at(c, &c->current_token, "expected field type in struct);
                 if (!is_at_end(c) && !check(c, TOK_RBRACE))
                     advance(c);
                 continue;
@@ -1293,7 +1298,6 @@ static AstNode *parse_declaration(Compiler *c) {
             advance(c);
             if (!match(c, TOK_SEMI)) {
                 error_at(c, &c->current_token, "expected ';' after field");
-                /* keep going; do not hang */
             }
 
             n->as.struct_decl.fields = xrealloc(n->as.struct_decl.fields,
@@ -1387,6 +1391,19 @@ AstNode *parse_program(Compiler *c) {
     while (!is_at_end(c)) {
         AstNode *d = parse_declaration(c);
         if (d) {
+            int top_ok = 0;
+            switch (d->kind) {
+                case AST_FUNC_DECL: case AST_STRUCT_DECL: case AST_ENUM_DECL:
+                case AST_VAR_DECL: case AST_CONST_DECL: case AST_IMPORT:
+                case AST_EXPORT: case AST_TYPEDEF: case AST_MACRO_OVERRIDE:
+                case AST_CAPABILITY_USE:
+                    top_ok = 1; break;
+                default: break;
+            }
+            if (!top_ok) {
+                error_at_node(c, d,
+                    "statement not allowed at top level (put it inside a function)");
+                }
             decls = xrealloc(decls, sizeof(AstNode*) * (count + 1));
             decls[count++] = d;
         }
