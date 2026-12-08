@@ -15,7 +15,7 @@ static const Keyword keywords[] = {
     {"end", TOK_END}, {"struct", TOK_STRUCT}, {"enum", TOK_ENUM},
     {"array", TOK_ARRAY}, {"dict", TOK_DICT}, {"alloc", TOK_ALLOC},
     {"free", TOK_FREE}, {"realloc", TOK_REALLOC}, {"defer", TOK_DEFER},
-    {"null", TOK_NULL}, {"sizeof", TOK_SIZEOF}, {"typeof", TOK_TYPEOF},
+    {"null", TOK_NULL}, {"zero", TOK_ZERO}, {"sizeof", TOK_SIZEOF}, {"typeof", TOK_TYPEOF},
     {"error", TOK_KW_ERROR}, {"import", TOK_IMPORT}, {"export", TOK_EXPORT},
     {"override", TOK_OVERRIDE}, {"typedef", TOK_TYPEDEF},
     {"and", TOK_AND}, {"or", TOK_OR}, {"not", TOK_NOT},
@@ -388,6 +388,7 @@ const char *token_type_name(TokenType t) {
         case TOK_REALLOC: return "TOK_REALLOC";
         case TOK_DEFER: return "TOK_DEFER";
         case TOK_NULL: return "TOK_NULL";
+        case TOK_ZERO: return "TOK_ZERO";
         case TOK_SIZEOF: return "TOK_SIZEOF";
         case TOK_TYPEOF: return "TOK_TYPEOF";
         case TOK_ADD: return "TOK_ADD";
