@@ -540,6 +540,10 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             Type *obj_t = analyze_expr(c, node->as.access.object);
             node->as.access.field_offset = -1;
             node->as.access.field_index = -1;
+            /* r^.y — member through pointer to struct */
+            if (obj_t && obj_t->kind == TYPE_PTR && obj_t->base &&
+                obj_t->base->kind == TYPE_STRUCT)
+                obj_t = obj_t->base;
             if (obj_t && obj_t->kind == TYPE_STRUCT && obj_t->fields && node->as.access.member) {
                 for (int i = 0; i < obj_t->field_count; i++) {
                     if (obj_t->fields[i].name &&
@@ -560,10 +564,14 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             return node->type;
         }
 
-        case AST_DEREF:
-            analyze_expr(c, node->as.access.object);
-            node->type = type_new(TYPE_INT);
+        case AST_DEREF: {
+            Type *ot = analyze_expr(c, node->as.access.object);
+            if (ot && ot->kind == TYPE_PTR && ot->base)
+                node->type = ot->base;
+            else
+                node->type = type_new(TYPE_INT);
             return node->type;
+        }
 
         case AST_OR_HANDLER: {
             Type *lt = analyze_expr(c, node->as.binary.left);
