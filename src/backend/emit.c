@@ -1,4 +1,4 @@
-//backend/emit.c
+//emit.c
 #include "../compiler.h"
 #include "../ir.h"
 #include "../rmox_float.h"
@@ -242,7 +242,7 @@ static void emit_func(FILE *out, IrFunc *f) {
     for (int i = 0; i < f->n_params && i < 6; i++) {
         emitf(out, "    mov [rbp%d], %s", slot_off(i), arg_regs[i]);
     }
-    /* stack args: arg7 at [rbp+16], arg8 at [rbp+24], ... */
+        // stack args: arg7 at [rbp+16], arg8 at [rbp+24], ...
     for (int i = 6; i < f->n_params; i++) {
         emitf(out, "    mov rax, [rbp+%d]", 16 + (i - 6) * 8);
         emitf(out, "    mov [rbp%d], rax", slot_off(i));
@@ -310,7 +310,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                     KILL_IMM(in->dst);
                     rax_v = -1;
                 } else if (in->name && strcmp(in->name, "__load_sret") == 0 && in->dst >= 0) {
-                    /* imm = field index >= 2 */
+                                        // imm = field index >= 2
                     emitf(out, "    mov rax, [rel __rmox_sret + %d]", (int)in->imm * 8);
                     emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
                     if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
@@ -321,7 +321,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                     emitf(out, "    mov rax, [rbp%d]", slot_off(in->a));
                     emitf(out, "    mov [rel __rmox_sret + %d], rax", (int)in->imm * 8);
                 } else if (in->name && in->name[0] == '!') {
-                    emitf(out, "    %s", in->name + 1); /* raw inline asm */
+                    emitf(out, "    %s", in->name + 1); // raw inline asm
                 } else if (in->name) {
                     emitf(out, "    ; %s", in->name);
                 }
@@ -570,7 +570,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                         else
                             ra_load(out, ra, arg_buf[a], regs[a]);
                     }
-                    /* System V: args 7+ on stack, right-to-left, 16-byte aligned */
+                                        // System V: args 7+ on stack, right-to-left, 16-byte aligned
                     if (arg_n > 6) {
                         int extra = arg_n - 6;
                         int bytes = extra * 8;
@@ -859,9 +859,9 @@ static void emit_func(FILE *out, IrFunc *f) {
                 break;
             }
             case IR_CALL_INDIRECT: {
-                /* args already set up via IR_ARG; callee address in vreg a */
+                                // args already set up via IR_ARG; callee address in vreg a
                 static const char *regs[] = {"rdi","rsi","rdx","rcx","r8","r9"};
-                /* arg_buf filled by preceding IR_ARGs in emit loop — same as IR_CALL */
+                                // arg_buf filled by preceding IR_ARGs in emit loop — same as IR_CALL
                 if (arg_n == 0)
                     emitf(out, "    xor rdi, rdi");
                 for (int a = 0; a < arg_n && a < 6; a++) {
@@ -870,14 +870,14 @@ static void emit_func(FILE *out, IrFunc *f) {
                     else
                         ra_load(out, ra, arg_buf[a], regs[a]);
                 }
-                /* load callee last so args are not clobbered */
+                                // load callee last so args are not clobbered
                 if (in->a >= 0) {
                     if (rax_v != in->a)
                         ra_load(out, ra, in->a, "rax");
                 } else {
                     emitf(out, "    xor rax, rax");
                 }
-                /* spill caller-saved that are live across call */
+                                // spill caller-saved that are live across call
                 if (ra && ra_start && ra_end) {
                     for (int v = 0; v < f->n_vregs; v++) {
                         int r = ra[v];
@@ -1034,7 +1034,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
 
 
     emitf(out, "__rmox_strbuf_ptr:");
-    /* rotate among 8 * 256-byte buffers to avoid aliasing */
+        // rotate among 8 * 256-byte buffers to avoid aliasing
     emitf(out, "    mov rax, [rel __rmox_strbuf_i]");
     emitf(out, "    mov rcx, rax");
     emitf(out, "    inc rax");
@@ -1384,7 +1384,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "section .rodata");
     emitf(out, "__rmox_bounds_msg: db \"array index out of bounds\", 10, 0");
     emitf(out, "__rmox_div0_msg: db \"division by zero\", 10, 0");
-    /* float nan/inf labels live in float_emit_rodata (rmox_float.c) */
+        // float nan/inf labels live in float_emit_rodata (rmox_float.c)
     float_emit_rodata(out);
 
 
