@@ -1,6 +1,8 @@
-func main() {
-    var int z = 0;
-    print_int(z);
+func main() -> int {
+    var int x = zero;
+    var ptr[int] p = zero;
+    print_int(x);
     print("\n");
+    if (p == zero) { print("p is zero\n"); }
     return 0;
 }
