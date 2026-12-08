@@ -1,0 +1,13 @@
+func int f(int a, int b) {
+    return a * 10 + b;
+}
+
+func int g(int x) {
+    return x + 1;
+}
+
+func main() {
+    print_int(f(g(4), g(5)));
+    print("\n");
+    return 0;
+}

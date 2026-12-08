@@ -1,0 +1,13 @@
+func main() {
+    var int i = 0;
+    var int s = 0;
+    while (i < 7) {
+        i++;
+        if (i == 1) { continue; }
+        if (i > 14) { break; }
+        s += i;
+    }
+    print_int(s);
+    print("\n");
+    return 0;
+}

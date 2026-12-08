@@ -1,0 +1,13 @@
+func main() {
+    var int x = 4;
+    switch (x) {
+        case 4:
+            print("A");
+        case 3, 2:
+            print("B");
+        default:
+            print("D");
+    }
+    print("\n");
+    return 0;
+}

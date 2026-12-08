@@ -1,0 +1,10 @@
+func main() {
+    print("s");
+    {
+        defer print("0");
+    print("b");
+    }
+    print("e");
+    print("\n");
+    return 0;
+}

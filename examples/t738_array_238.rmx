@@ -1,0 +1,13 @@
+func main() {
+    var array int [5] a = {42, 9, 29, 40, 26};
+    a[0] = a[0] + 80;
+    var int s = 0;
+    for (var int x in a) {
+        s += x;
+    }
+    print_int(s);
+    print(" ");
+    print_int(len(a));
+    print("\n");
+    return 0;
+}
