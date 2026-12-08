@@ -272,7 +272,7 @@ static void emit_func(FILE *out, IrFunc *f) {
     }
 
 
-    int arg_buf[16];
+    int arg_buf[32];
     int arg_n = 0;
     int dead = 0;
     int rax_v = -1;
@@ -551,7 +551,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                 emitf(out, "    jnz .L%d", (int)in->imm);
                 break;
             case IR_ARG:
-                if (arg_n < 16)
+                if (arg_n < 32)
                     arg_buf[arg_n++] = in->a;
                 break;
             case IR_CALL:
@@ -643,7 +643,10 @@ static void emit_func(FILE *out, IrFunc *f) {
                         emitf(out, "    mov rax, [rbp%d]", slot_off(in->a));
                     if (in->imm != 0)
                         emitf(out, "    add rax, %lld", (long long)in->imm);
-                    emitf(out, "    mov rax, [rax]");
+                    if (in->name && strcmp(in->name, "byte") == 0)
+                        emitf(out, "    movzx rax, byte [rax]");
+                    else
+                        emitf(out, "    mov rax, [rax]");
                     ra_store(out, ra, dst, "rax");
                 }
                 rax_v = dst;
