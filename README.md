@@ -10,7 +10,7 @@ is a statically typed systems language for Linux x86-64
 
 The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
-Current release: **1.7**
+Current release: **1.8**
 
 ## Features
 
@@ -35,9 +35,9 @@ Current release: **1.7**
 
 | Version | Planned |
 |---------|---------|
-| **1.8** | `zero` keyword, richer diagnostics |
 | **1.9** | array pointers, real async |
-| **2.0** | small GC, managed strings, modules 2.0, codegen overhaul |
+| **2.0** | small GC, managed strings, modules 2.0, IR split / codegen overhaul |
+| **2.1** | `rmh` package manager / helper |
 
 ## Requirements
 
