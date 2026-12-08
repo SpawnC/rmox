@@ -225,7 +225,7 @@ static Type *type_from_token(TokenType t) {
     }
 }
 
-/* Parse: func(T1, T2, ...) -> Ret   or   func(T1, T2, ...) */
+// Parse: func(T1, T2, ...) -> Ret   or   func(T1, T2, ...)
 static Type *parse_func_type(Compiler *c) {
     Type *ft = type_new(TYPE_FUNC);
     ft->return_type = type_new(TYPE_VOID);
@@ -276,7 +276,7 @@ static Type *parse_type(Compiler *c) {
         return t;
     }
 
-    /* human-readable untyped pointers: any / voidptr */
+        // human-readable untyped pointers: any / voidptr
     if (check(c, TOK_ANY) || check(c, TOK_VOIDPTR)) {
         int is_any = check(c, TOK_ANY);
         advance(c);
@@ -286,7 +286,7 @@ static Type *parse_type(Compiler *c) {
         return t;
     }
 
-    /* bare function type: func(int) -> int */
+        // bare function type: func(int) -> int
     if (match(c, TOK_FUNC)) {
         return parse_func_type(c);
     }
@@ -374,7 +374,7 @@ static AstNode *parse_primary(Compiler *c) {
     if (match(c, TOK_NULL)) {
         return node_new(AST_NULL, tok.line, tok.col);
     }
-    /* zero — human null/zero (int 0; assignable to ptr/string in semantic) */
+        // zero — human null/zero (int 0; assignable to ptr/string in semantic)
     if (match(c, TOK_ZERO)) {
         AstNode *n = node_new(AST_INT_LIT, tok.line, tok.col);
         n->as.int_val = 0;
@@ -509,8 +509,8 @@ static AstNode *parse_postfix(Compiler *c) {
             expr = mem;
         }
         else if (check(c, TOK_CARET)) {
-            /* Disambiguate postfix deref p^ vs binary XOR a ^ b:
-               look one token past the caret without consuming permanently. */
+                        // Disambiguate postfix deref p^ vs binary XOR a ^ b:
+            // look one token past the caret without consuming permanently.
             const char *save_cur = c->current;
             int save_line = c->line, save_col = c->col;
             Token save_tok = c->current_token;
@@ -530,8 +530,8 @@ static AstNode *parse_postfix(Compiler *c) {
                 after == TOK_STAR || after == TOK_AMP
             );
             if (binary)
-                break; /* leave ^ for parse_binary XOR */
-            advance(c); /* consume postfix ^ */
+                break; // leave ^ for parse_binary XOR
+            advance(c); // consume postfix ^
             AstNode *d = node_new(AST_DEREF, expr->line, expr->col);
             d->as.access.object = expr;
             expr = d;
@@ -773,7 +773,7 @@ static AstNode *parse_for(Compiler *c) {
         n->as.for_stmt.init = init;
         consume(c, TOK_SEMI, "expected ';' after for init");
     } else {
-        /* for (i = 0; ...) — expression/assignment, not a new declaration */
+                // for (i = 0; ...) — expression/assignment, not a new declaration
         if (!check(c, TOK_SEMI) && !check(c, TOK_RPAREN)) {
             n->as.for_stmt.init = parse_expression(c);
             match(c, TOK_SEMI);
@@ -1058,7 +1058,7 @@ static AstNode *parse_func(Compiler *c) {
     AstNode *n = node_new(AST_FUNC_DECL, name_tok.line, name_tok.col);
     n->as.func.name = strndup_own(name_tok.start, (size_t)name_tok.length);
     if (!ret) {
-        /* bare func main() defaults to int exit code */
+                // bare func main() defaults to int exit code
         if (n->as.func.name && strcmp(n->as.func.name, "main") == 0)
             ret = type_new(TYPE_INT);
         else
@@ -1276,6 +1276,7 @@ static AstNode *parse_declaration(Compiler *c) {
 
         consume(c, TOK_LBRACE, "expected '{' after struct name");
         while (!check(c, TOK_RBRACE) && !is_at_end(c)) {
+                        // recover from garbage tokens without spinning forever
             if (check(c, TOK_RPAREN) || check(c, TOK_RBRACKET) || check(c, TOK_SEMI)) {
                 error_at(c, &c->current_token, "unexpected token in struct body");
                 advance(c);
@@ -1283,7 +1284,8 @@ static AstNode *parse_declaration(Compiler *c) {
             }
             Type *ft = parse_type(c);
             if (!ft || ft->kind == TYPE_ERROR) {
-                error_at(c, &c->current_token, "expected field type in struct);
+                error_at(c, &c->current_token, "expected field type in struct");
+                                // skip one token to guarantee progress
                 if (!is_at_end(c) && !check(c, TOK_RBRACE))
                     advance(c);
                 continue;
@@ -1298,6 +1300,7 @@ static AstNode *parse_declaration(Compiler *c) {
             advance(c);
             if (!match(c, TOK_SEMI)) {
                 error_at(c, &c->current_token, "expected ';' after field");
+                                // keep going; do not hang
             }
 
             n->as.struct_decl.fields = xrealloc(n->as.struct_decl.fields,
@@ -1391,6 +1394,7 @@ AstNode *parse_program(Compiler *c) {
     while (!is_at_end(c)) {
         AstNode *d = parse_declaration(c);
         if (d) {
+                        // top-level may only be declarations / imports / types / funcs
             int top_ok = 0;
             switch (d->kind) {
                 case AST_FUNC_DECL: case AST_STRUCT_DECL: case AST_ENUM_DECL:
@@ -1403,7 +1407,8 @@ AstNode *parse_program(Compiler *c) {
             if (!top_ok) {
                 error_at_node(c, d,
                     "statement not allowed at top level (put it inside a function)");
-                }
+                                // still keep node so recovery continues
+            }
             decls = xrealloc(decls, sizeof(AstNode*) * (count + 1));
             decls[count++] = d;
         }
