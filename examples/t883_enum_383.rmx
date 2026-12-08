@@ -1,0 +1,19 @@
+enum Level {
+    Low = 0,
+    Mid = 1,
+    High = 2,
+    Top = 3
+}
+
+func main() {
+    print_int(Low);
+    print(" ");
+    print_int(Mid);
+    print(" ");
+    print_int(High);
+    print(" ");
+    print_int(Top);
+    print(" ");
+    print("\n");
+    return 0;
+}

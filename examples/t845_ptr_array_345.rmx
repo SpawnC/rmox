@@ -1,0 +1,9 @@
+func main() {
+    var array int [4] a = {17, 17, 25, 0};
+    var ptr[int] p = &a;
+    print_int(p^);
+    print(" ");
+    print_int(p[2]);
+    print("\n");
+    return 0;
+}

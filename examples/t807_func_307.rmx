@@ -1,0 +1,9 @@
+func int add(int a, int b) {
+    return a + b;
+}
+
+func main() {
+    print_int(add(-11, 18));
+    print("\n");
+    return 0;
+}

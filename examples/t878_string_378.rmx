@@ -1,0 +1,8 @@
+func main() {
+    var string s = "delta";
+    print(s);
+    print(" ");
+    print_int(strlen(s));
+    print("\n");
+    return 0;
+}

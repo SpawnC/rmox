@@ -1,0 +1,10 @@
+func main() {
+    var int x = 92;
+    var ptr[int] p = &x;
+    print_int(p^);
+    print(" ");
+    p^ = 137;
+    print_int(x);
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,17 @@
+func int add(int a, int b) {
+    return a + b;
+}
+
+func int mul(int a, int b) {
+    return a * b;
+}
+
+func main() {
+    var ptr[func(int, int) -> int] op = add;
+    print_int(op(20, 14));
+    print(" ");
+    op = mul;
+    print_int(op(20, 14));
+    print("\n");
+    return 0;
+}
