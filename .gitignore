@@ -20,6 +20,7 @@ dist/
 .idea/
 *.swp
 *.swo
+*.expected
 
 .DS_Store
 Thumbs.db
