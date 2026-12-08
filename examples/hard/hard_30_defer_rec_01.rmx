@@ -1,0 +1,15 @@
+func void walk(int n) {
+    defer print("<");
+    if (n > 0) {
+        print_int(n);
+        walk(n - 1);
+    }
+    defer print(">");
+}
+
+func main() {
+    print_int(0);
+    walk(3);
+    print("\n");
+    return 0;
+}

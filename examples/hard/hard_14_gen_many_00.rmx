@@ -1,0 +1,38 @@
+gen func int stream() {
+    yield 87;
+    yield 26;
+    yield 57;
+    yield 28;
+    yield 59;
+    yield 39;
+    yield 29;
+    yield 72;
+    yield 2;
+    yield 95;
+    return 0;
+}
+
+func main() {
+    print_int(stream());
+    print(" ");
+    print_int(stream());
+    print(" ");
+    print_int(stream());
+    print(" ");
+    print_int(stream());
+    print(" ");
+    print_int(stream());
+    print(" ");
+    print_int(stream());
+    print(" ");
+    print_int(stream());
+    print(" ");
+    print_int(stream());
+    print(" ");
+    print_int(stream());
+    print(" ");
+    print_int(stream());
+    print(" ");
+    print("\n");
+    return 0;
+}

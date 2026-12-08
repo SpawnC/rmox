@@ -1,0 +1,28 @@
+func main() {
+    var int v0 = -36;
+    var int v1 = 35;
+    var int v2 = 47;
+    var int v3 = 4;
+    var int v4 = 50;
+    var int v5 = -28;
+    var int v6 = 2;
+    var int v7 = -38;
+    var int v8 = -42;
+    var int v9 = 32;
+    var int v10 = -9;
+    var int v11 = -26;
+    var int v12 = -2;
+    var int v13 = -14;
+    var int v14 = 2;
+    var int v15 = 13;
+    var int v16 = -15;
+    var int v17 = 1;
+    var int v18 = -42;
+    var int v19 = 6;
+    var int v20 = -5;
+    var int v21 = -22;
+    var int v22 = -34;
+    print_int(v0 * 1 + v1 * 2 + v2 * 3 + v3 * 4 + v4 * 5 + v5 * 6 + v6 * 7 + v7 * 8 + v8 * 9 + v9 * 10 + v10 * 11 + v11 * 12 + v12 * 13 + v13 * 14 + v14 * 15 + v15 * 16 + v16 * 17 + v17 * 18 + v18 * 19 + v19 * 20 + v20 * 21 + v21 * 22 + v22 * 23);
+    print("\n");
+    return 0;
+}

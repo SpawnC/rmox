@@ -1,0 +1,26 @@
+async func int sq(int n) {
+    return n * n;
+}
+
+func main() {
+    var int t0 = spawn sq(1);
+    var int t1 = spawn sq(27);
+    var int t2 = spawn sq(11);
+    var int t3 = spawn sq(23);
+    var int t4 = spawn sq(28);
+    var int t5 = spawn sq(15);
+    print_int(await t0);
+    print(" ");
+    print_int(await t1);
+    print(" ");
+    print_int(await t2);
+    print(" ");
+    print_int(await t3);
+    print(" ");
+    print_int(await t4);
+    print(" ");
+    print_int(await t5);
+    print(" ");
+    print("\n");
+    return 0;
+}

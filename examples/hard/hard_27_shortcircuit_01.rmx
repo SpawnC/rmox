@@ -1,0 +1,11 @@
+func int note(int v) {
+    print_int(v);
+    print(" ");
+    return v;
+}
+
+func main() {
+    if ((note(2)) || (note(3)) || (note(1))) { print("T"); } else { print("F"); }
+    print("\n");
+    return 0;
+}

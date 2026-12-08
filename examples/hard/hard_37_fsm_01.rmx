@@ -1,0 +1,31 @@
+enum St {
+    A, B, C, D
+}
+
+func main() {
+    var int s = A;
+    var int steps = 0;
+    var array int [12] ev = {3, 0, 3, 1, 0, 3, 3, 1, 0, 0, 2, 0};
+    for (var int k = 0; k < 12; k++) {
+        switch (s) {
+            case A:
+                if (ev[k] > 1) { s = B; }
+                break;
+            case B:
+                if (ev[k] % 2 == 0) { s = C; } else { s = A; }
+                break;
+            case C:
+                s = D;
+                break;
+            default:
+                s = A;
+                break;
+        }
+        steps++;
+    }
+    print_int(s);
+    print(" ");
+    print_int(steps);
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,25 @@
+func int is_prime(int n) {
+    if (n < 2) { return 0; }
+    var int d = 2;
+    while (d * d <= n) {
+        if (n % d == 0) { return 0; }
+        d++;
+    }
+    return 1;
+}
+
+func main() {
+    var int count = 0;
+    var int check = 0;
+    for (var int n = 0; n < 117; n++) {
+        if (is_prime(n) == 1) {
+            count++;
+            check = (check * 31 + n) % 100003;
+        }
+    }
+    print_int(count);
+    print(" ");
+    print_int(check);
+    print("\n");
+    return 0;
+}

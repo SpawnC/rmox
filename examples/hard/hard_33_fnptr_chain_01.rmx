@@ -1,0 +1,16 @@
+func int addk(int x) { return x + 3; }
+func int mulk(int x) { return x * 2; }
+func int subk(int x) { return x - 5; }
+
+func int apply(ptr[func(int) -> int] f, int x) { return f(x); }
+
+func main() {
+    var int v = 27;
+    v = apply(addk, v);
+    v = apply(mulk, v);
+    v = apply(subk, v);
+    v = apply(&mulk, v);
+    print_int(v);
+    print("\n");
+    return 0;
+}

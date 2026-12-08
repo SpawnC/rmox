@@ -1,0 +1,11 @@
+func int wsum(int a0, int a1, int a2, int a3, int a4, int a5, int a6, int a7, int a8, int a9, int a10, int a11, int a12, int a13, int a14, int a15) {
+    return a0 * 1 + a1 * 2 + a2 * 3 + a3 * 4 + a4 * 5 + a5 * 6 + a6 * 7 + a7 * 8 + a8 * 9 + a9 * 10 + a10 * 11 + a11 * 12 + a12 * 13 + a13 * 14 + a14 * 15 + a15 * 16;
+}
+
+func int id(int x) { return x; }
+
+func main() {
+    print_int(wsum(id(8), 3, -3, id(0), 8, 8, id(7), 0, -8, id(3), -3, 2, id(8), -2, -3, id(-4)));
+    print("\n");
+    return 0;
+}

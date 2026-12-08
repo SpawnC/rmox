@@ -1,0 +1,14 @@
+func int mix(int a, int b, int c, int d, int e, int f, int g, int h) {
+    return a - b + c * d - e + f * g - h;
+}
+
+func int rec(int n) {
+    if (n == 0) { return 1; }
+    return mix(rec(n - 1), n, 2, n, 1, rec(n - 1) % 7, n, 3) % 1000;
+}
+
+func main() {
+    print_int(rec(4));
+    print("\n");
+    return 0;
+}

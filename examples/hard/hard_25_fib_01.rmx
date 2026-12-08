@@ -1,0 +1,10 @@
+func int fib(int n) {
+    if (n < 2) { return n; }
+    return fib(n - 1) + fib(n - 2);
+}
+
+func main() {
+    print_int(fib(13));
+    print("\n");
+    return 0;
+}

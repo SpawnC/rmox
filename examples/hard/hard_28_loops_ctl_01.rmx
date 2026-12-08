@@ -1,0 +1,14 @@
+func main() {
+    var int s = 0;
+    for (var int i = 0; i < 6; i++) {
+        for (var int j = 0; j < 8; j++) {
+            if (j == i) { continue; }
+            if (i + j > 3) { break; }
+            s += i * 10 + j;
+        }
+        if (s > 200) { break; }
+    }
+    print_int(s);
+    print("\n");
+    return 0;
+}

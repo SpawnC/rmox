@@ -1,0 +1,11 @@
+func int tsum(ptr[int] a, int n, int i) {
+    if (i >= n) { return 0; }
+    return a[i] + tsum(a, n, 2 * i + 1) + tsum(a, n, 2 * i + 2);
+}
+
+func main() {
+    var array int [31] a = {2, 7, 0, 39, 22, 5, 48, 6, 17, 14, 20, 16, 21, 1, 37, 45, 12, 0, 47, 18, 21, 29, 33, 16, 32, 8, 5, 49, 27, 1, 24};
+    print_int(tsum(&a, 31, 0));
+    print("\n");
+    return 0;
+}

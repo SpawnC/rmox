@@ -1,0 +1,49 @@
+func main() {
+    var int acc = 0;
+    for (var int x = 0; x < 15; x++) {
+        switch (x) {
+            case 0:
+                acc += 39;
+                break;
+            case 1:
+                acc += 99;
+                break;
+            case 2:
+                acc += 15;
+                break;
+            case 3:
+                acc += 91;
+                break;
+            case 4:
+                acc += 95;
+                break;
+            case 5:
+                acc += 67;
+                break;
+            case 6:
+                acc += 21;
+                break;
+            case 7:
+                acc += 95;
+                break;
+            case 8:
+                acc += 87;
+                break;
+            case 9:
+                acc += 41;
+                break;
+            case 10:
+                acc += 60;
+                break;
+            case 11:
+                acc += 8;
+                break;
+            default:
+                acc -= 1;
+                break;
+        }
+    }
+    print_int(acc);
+    print("\n");
+    return 0;
+}

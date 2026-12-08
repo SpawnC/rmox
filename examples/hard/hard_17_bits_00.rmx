@@ -1,0 +1,9 @@
+func main() {
+    var int x = 1034201;
+    var int y = (x << 3) ^ (x >> 3) ^ 0xE541;
+    var int z = (y & 0xFFFF) | ((x & 0xF0) << 4);
+    z ^= 40;
+    print_int(z);
+    print("\n");
+    return 0;
+}
