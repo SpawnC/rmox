@@ -1,4 +1,4 @@
-//backend/lower_stmt.c
+//lower_stmt.c
 #include "../compiler.h"
 #include "../ir.h"
 #include "../rmox_float.h"
@@ -72,7 +72,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     else
                         snprintf(fname, sizeof fname, "f%d", i);
                     AstNode *elem = lit->as.block.stmts[i];
-                    /* nested struct literal: { {1,2}, {3,4} } → a.x, a.y */
+                                        // nested struct literal: { {1,2}, {3,4} } → a.x, a.y
                     if (elem && elem->kind == AST_STRUCT_LIT) {
                         static const char *sdefs[] = {"x","y","z","w","a","b","c","d"};
                         for (int j = 0; j < elem->as.block.stmt_count; j++) {
@@ -309,7 +309,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
 
             if (is_array) {
                 int elem = new_vreg(f);
-                /* IR_LOAD with b=alen, imm=abase, a=idx → bounds-checked slot load */
+                                // IR_LOAD with b=alen, imm=abase, a=idx → bounds-checked slot load
                 func_emit(f, IR_LOAD, elem, idx, alen, abase, NULL);
                 func_emit(f, IR_COPY, vr, elem, -1, 0, NULL);
             } else {
@@ -371,7 +371,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
 
         case AST_BREAK:
             if (loop_sp > 0) {
-                /* defers for current block depth — run all active defers */
+                                // defers for current block depth — run all active defers
                 lower_defers_from(c, m, f, 0);
                 func_emit(f, IR_JMP, -1, -1, -1, loop_brk[loop_sp - 1], NULL);
             }
@@ -467,7 +467,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
 
         case AST_ASM:
             if (node->as.asm_stmt.code) {
-                /* prefix "!" → emit.c prints as raw NASM, not a comment */
+                                // prefix "!" → emit.c prints as raw NASM, not a comment
                 size_t n = strlen(node->as.asm_stmt.code);
                 char *raw = xmalloc(n + 2);
                 raw[0] = '!';
