@@ -1,0 +1,5 @@
+func main() {
+    print_int((9 * ((19 * 15) - 28)));
+    print("\n");
+    return 0;
+}

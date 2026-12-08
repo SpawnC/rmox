@@ -1,0 +1,5 @@
+func main() {
+    print_int((((2 * 14) * (4 - 28)) + ((0 - 1) * 18)));
+    print("\n");
+    return 0;
+}

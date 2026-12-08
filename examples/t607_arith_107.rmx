@@ -1,0 +1,5 @@
+func main() {
+    print_int(((20 * (22 * 6)) + ((10 + 7) + (19 + 21))));
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,5 @@
+func main() {
+    print_int((21 * (7 + 5)));
+    print("\n");
+    return 0;
+}

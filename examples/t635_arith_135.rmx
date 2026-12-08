@@ -1,0 +1,5 @@
+func main() {
+    print_int(((3 + 5) * 13));
+    print("\n");
+    return 0;
+}

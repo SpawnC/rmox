@@ -1,0 +1,10 @@
+func main() {
+    var int a = 5;
+    var int b = 1;
+    if (a < b) { print("1"); } else { print("0"); }
+    if (a >= b) { print("1"); } else { print("0"); }
+    if (a == b) { print("1"); } else { print("0"); }
+    if (a != b) { print("1"); } else { print("0"); }
+    print("\n");
+    return 0;
+}

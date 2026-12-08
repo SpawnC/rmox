@@ -1,0 +1,9 @@
+func main() {
+    var int a = -18;
+    var int b = -5;
+    print_int(a / b);
+    print(" ");
+    print_int(a % b);
+    print("\n");
+    return 0;
+}
