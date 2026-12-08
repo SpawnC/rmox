@@ -57,7 +57,7 @@ int float_pool_count(void) {
 }
 
 void float_emit_rodata(FILE *out) {
-    /* always emit nan/inf message strings (print_float references them) */
+        // always emit nan/inf message strings (print_float references them)
     fprintf(out, "__rmox_f_nan: db \"nan\"\n");
     fprintf(out, "__rmox_f_pinf: db \"inf\"\n");
     fprintf(out, "__rmox_f_ninf: db \"-inf\"\n");
