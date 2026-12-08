@@ -1,0 +1,7 @@
+func main() {
+    var float a = -3.625;
+    var float b = -2.875;
+    print_float(a - b);
+    print("\n");
+    return 0;
+}

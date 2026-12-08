@@ -1,0 +1,10 @@
+func main() {
+    var array int [4] a = {25, 38, 24, 57};
+    var int best = 0;
+    for (var int i = 0; i < len(a); i++) {
+        if (a[i] > best) { best = a[i]; }
+    }
+    print_int(best);
+    print("\n");
+    return 0;
+}

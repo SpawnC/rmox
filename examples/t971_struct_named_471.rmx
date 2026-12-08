@@ -1,0 +1,20 @@
+struct V {
+    int x;
+    int y;
+    int z;
+}
+
+func main() {
+    var V v = {9, -9, 7};
+    for (var int i = 0; i < 2; i++) {
+        v.x = v.x + 2;
+        v.z = v.z + i;
+    }
+    print_int(v.x);
+    print(" ");
+    print_int(v.y);
+    print(" ");
+    print_int(v.z);
+    print("\n");
+    return 0;
+}

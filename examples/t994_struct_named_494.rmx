@@ -1,0 +1,19 @@
+struct V {
+    int x;
+    int y;
+    int z;
+}
+
+func main() {
+    var V v = {-4, -8, 9};
+    var V w = {5, 2, 6};
+    v.x = w.x + w.y;
+    v.y = v.x * w.z;
+    print_int(v.x);
+    print(" ");
+    print_int(v.y);
+    print(" ");
+    print_int(v.z);
+    print("\n");
+    return 0;
+}

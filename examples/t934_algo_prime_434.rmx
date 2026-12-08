@@ -1,0 +1,17 @@
+func int is_prime(int n) {
+    if (n < 2) { return 0; }
+    var int d = 2;
+    while (d * d <= n) {
+        if (n % d == 0) { return 0; }
+        d++;
+    }
+    return 1;
+}
+
+func main() {
+    for (var int n = 0; n < 46; n++) {
+        if (is_prime(n) == 1) { print_int(n); print(" "); }
+    }
+    print("\n");
+    return 0;
+}
