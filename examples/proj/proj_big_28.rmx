@@ -1,0 +1,163 @@
+func int rev(int n) {
+    var int r = 0;
+    while (n > 0) {
+        r = r * 10 + n % 10;
+        n = n / 10;
+    }
+    return r;
+}
+
+func int dsum(int n) {
+    var int s = 0;
+    while (n > 0) {
+        s += n % 10;
+        n = n / 10;
+    }
+    return s;
+}
+
+func void digits0() {
+    var array int [5] v = {29778, 5750, 52250, 59559, 10567};
+    var int pals = 0;
+    var int total = 0;
+    for (var int x in v) {
+        var int r = rev(x);
+        if (r == x) { pals++; }
+        total += dsum(x);
+    }
+    print("digits0 pals=");
+    print_int(pals);
+    print(" dsum=");
+    print_int(total);
+    print(" last_rev=");
+    print_int(rev(v[4]));
+    print("\n");
+}
+
+func int bsearch(ptr[int] a, int n, int key) {
+    var int lo = 0;
+    var int hi = n - 1;
+    while (lo <= hi) {
+        var int mid = (lo + hi) / 2;
+        if (a[mid] == key) { return mid; }
+        if (a[mid] < key) { lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return -1;
+}
+
+func void search1() {
+    var array int [16] a = {2, 32, 42, 48, 49, 50, 61, 71, 104, 139, 156, 166, 167, 170, 175, 193};
+    var array int [4] q = {167, 139, 49, 120};
+    var int found = 0;
+    for (var int i = 0; i < 4; i++) {
+        var int r = bsearch(&a, 16, q[i]);
+        print_int(r);
+        print(" ");
+        if (r >= 0) { found++; }
+    }
+    print("search1 found=");
+    print_int(found);
+    print("\n");
+}
+
+func int steps_of(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+
+func void collatz2(int lo, int hi) {
+    var int best = lo;
+    var int best_steps = -1;
+    var int total = 0;
+    for (var int i = lo; i < hi; i++) {
+        var int s = steps_of(i);
+        total += s;
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("collatz2 best=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print(" total=");
+    print_int(total);
+    print("\n");
+}
+
+func void ring3() {
+    var array int [5] buf = {0, 0, 0, 0, 0};
+    var int head = 0;
+    var int count = 0;
+    var int dropped = 0;
+    var int sum_out = 0;
+    var array int [17] ops = {9, 5, 1, 7, 4, 3, 4, 6, 6, 1, 9, 6, 0, 1, 8, 4, 9};
+    for (var int i = 0; i < 17; i++) {
+        var int v = ops[i];
+        if (v % 3 == 0) {
+            if (count > 0) {
+                sum_out += buf[head];
+                head = (head + 1) % 5;
+                count--;
+            }
+        } else {
+            if (count == 5) {
+                dropped++;
+            } else {
+                buf[(head + count) % 5] = v;
+                count++;
+            }
+        }
+    }
+    print("ring3 out_sum=");
+    print_int(sum_out);
+    print(" left=");
+    print_int(count);
+    print(" dropped=");
+    print_int(dropped);
+    print("\n");
+}
+
+func int bank4_apply(int bal, int kind, int amt) {
+    if (kind == 0) { return bal + amt; }
+    if (amt > bal) { return -1; }
+    return bal - amt;
+}
+
+func void bank4() {
+    var array int [17] kinds = {1, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1};
+    var array int [17] amts = {185, 48, 293, 198, 113, 209, 38, 40, 104, 89, 218, 172, 243, 132, 127, 176, 254};
+    var int bal = 100;
+    var int failed = 0;
+    var int peak = bal;
+    for (var int i = 0; i < 17; i++) {
+        var int nb = bank4_apply(bal, kinds[i], amts[i]);
+        if (nb < 0) {
+            failed++;
+        } else {
+            bal = nb;
+        }
+        if (bal > peak) { peak = bal; }
+    }
+    print("bank4 balance=");
+    print_int(bal);
+    print(" failed=");
+    print_int(failed);
+    print(" peak=");
+    print_int(peak);
+    print("\n");
+}
+
+func main() {
+    digits0();
+    search1();
+    collatz2(8, 54);
+    ring3();
+    bank4();
+    return 0;
+}

@@ -1,0 +1,154 @@
+func void hist0() {
+    var array int [28] v = {30, 82, 15, 26, 71, 9, 52, 60, 3, 68, 39, 41, 20, 52, 65, 29, 99, 12, 19, 31, 67, 42, 93, 20, 40, 24, 29, 22};
+    var array int [5] bins = {0, 0, 0, 0, 0};
+    for (var int x in v) {
+        bins[x % 5]++;
+    }
+    var int biggest = 0;
+    for (var int b = 1; b < 5; b++) {
+        if (bins[b] > bins[biggest]) { biggest = b; }
+    }
+    print("hist0 bins");
+    for (var int b = 0; b < 5; b++) {
+        print(" ");
+        print_int(bins[b]);
+    }
+    print(" biggest=");
+    print_int(biggest);
+    print("\n");
+}
+
+func void ring1() {
+    var array int [6] buf = {0, 0, 0, 0, 0, 0};
+    var int head = 0;
+    var int count = 0;
+    var int dropped = 0;
+    var int sum_out = 0;
+    var array int [17] ops = {9, 0, 9, 3, 5, 5, 5, 3, 5, 0, 0, 4, 4, 4, 7, 4, 9};
+    for (var int i = 0; i < 17; i++) {
+        var int v = ops[i];
+        if (v % 3 == 0) {
+            if (count > 0) {
+                sum_out += buf[head];
+                head = (head + 1) % 6;
+                count--;
+            }
+        } else {
+            if (count == 6) {
+                dropped++;
+            } else {
+                buf[(head + count) % 6] = v;
+                count++;
+            }
+        }
+    }
+    print("ring1 out_sum=");
+    print_int(sum_out);
+    print(" left=");
+    print_int(count);
+    print(" dropped=");
+    print_int(dropped);
+    print("\n");
+}
+
+func void sortpass2() {
+    var array int [14] a = {52, 1, 54, 36, 13, 19, 48, -19, -2, 46, 12, 3, 27, 15};
+    var int swaps = 0;
+    for (var int i = 0; i < 14; i++) {
+        for (var int j = 0; j < 14 - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                var int t = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+                swaps++;
+            }
+        }
+    }
+    print("sortpass2 sorted:");
+    for (var int x in a) {
+        print(" ");
+        print_int(x);
+    }
+    print(" swaps=");
+    print_int(swaps);
+    print("\n");
+}
+
+enum Light3 {
+    Red, Green, Yellow, Broken
+}
+
+func void fsm3() {
+    var array int [21] ev = {3, 3, 0, 3, 0, 0, 2, 2, 1, 2, 3, 2, 0, 1, 2, 2, 1, 1, 1, 1, 0};
+    var int s = Red;
+    var int changes = 0;
+    var int broken_at = -1;
+    for (var int i = 0; i < 21; i++) {
+        var int before = s;
+        switch (s) {
+            case Red:
+                if (ev[i] == 1) { s = Green; }
+                break;
+            case Green:
+                if (ev[i] == 2) { s = Yellow; }
+                if (ev[i] == 3) { s = Broken; }
+                break;
+            case Yellow:
+                s = Red;
+                break;
+            default:
+                break;
+        }
+        if (s != before) {
+            changes++;
+        }
+        if (s == Broken && broken_at < 0) {
+            broken_at = i;
+        }
+    }
+    print("fsm3 state=");
+    print_int(s);
+    print(" changes=");
+    print_int(changes);
+    print(" broken_at=");
+    print_int(broken_at);
+    print("\n");
+}
+
+func void rpn4() {
+    var array int [11] prog = {2, 5, 12, 7, 11, 1, 12, 5, 11, 2, 11};
+    var array int [16] st = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    var int sp = 0;
+    for (var int i = 0; i < 11; i++) {
+        var int t = prog[i];
+        if (t < 10) {
+            st[sp] = t;
+            sp++;
+        } else {
+            sp--;
+            var int b = st[sp];
+            sp--;
+            var int a = st[sp];
+            var int r = 0;
+            if (t == 10) { r = a + b; }
+            if (t == 11) { r = a - b; }
+            if (t == 12) { r = a * b; }
+            st[sp] = r;
+            sp++;
+        }
+    }
+    print("rpn4 result=");
+    print_int(st[0]);
+    print(" depth=");
+    print_int(sp);
+    print("\n");
+}
+
+func main() {
+    hist0();
+    ring1();
+    sortpass2();
+    fsm3();
+    rpn4();
+    return 0;
+}

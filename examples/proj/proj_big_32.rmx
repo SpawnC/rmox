@@ -1,0 +1,157 @@
+func int bsearch(ptr[int] a, int n, int key) {
+    var int lo = 0;
+    var int hi = n - 1;
+    while (lo <= hi) {
+        var int mid = (lo + hi) / 2;
+        if (a[mid] == key) { return mid; }
+        if (a[mid] < key) { lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return -1;
+}
+
+func void search0() {
+    var array int [11] a = {3, 12, 17, 29, 30, 93, 130, 131, 167, 197, 198};
+    var array int [4] q = {131, 12, 198, 0};
+    var int found = 0;
+    for (var int i = 0; i < 4; i++) {
+        var int r = bsearch(&a, 11, q[i]);
+        print_int(r);
+        print(" ");
+        if (r >= 0) { found++; }
+    }
+    print("search0 found=");
+    print_int(found);
+    print("\n");
+}
+
+func void rpn1() {
+    var array int [11] prog = {3, 9, 12, 8, 10, 9, 12, 8, 11, 5, 11};
+    var array int [16] st = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    var int sp = 0;
+    for (var int i = 0; i < 11; i++) {
+        var int t = prog[i];
+        if (t < 10) {
+            st[sp] = t;
+            sp++;
+        } else {
+            sp--;
+            var int b = st[sp];
+            sp--;
+            var int a = st[sp];
+            var int r = 0;
+            if (t == 10) { r = a + b; }
+            if (t == 11) { r = a - b; }
+            if (t == 12) { r = a * b; }
+            st[sp] = r;
+            sp++;
+        }
+    }
+    print("rpn1 result=");
+    print_int(st[0]);
+    print(" depth=");
+    print_int(sp);
+    print("\n");
+}
+
+func void sortpass2() {
+    var array int [12] a = {29, 53, 58, -5, 35, 2, 60, 24, -8, -7, 6, -28};
+    var int swaps = 0;
+    for (var int i = 0; i < 12; i++) {
+        for (var int j = 0; j < 12 - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                var int t = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+                swaps++;
+            }
+        }
+    }
+    print("sortpass2 sorted:");
+    for (var int x in a) {
+        print(" ");
+        print_int(x);
+    }
+    print(" swaps=");
+    print_int(swaps);
+    print("\n");
+}
+
+enum Light3 {
+    Red, Green, Yellow, Broken
+}
+
+func void fsm3() {
+    var array int [20] ev = {2, 3, 3, 3, 3, 2, 0, 1, 1, 0, 0, 3, 0, 3, 1, 1, 1, 3, 3, 1};
+    var int s = Red;
+    var int changes = 0;
+    var int broken_at = -1;
+    for (var int i = 0; i < 20; i++) {
+        var int before = s;
+        switch (s) {
+            case Red:
+                if (ev[i] == 1) { s = Green; }
+                break;
+            case Green:
+                if (ev[i] == 2) { s = Yellow; }
+                if (ev[i] == 3) { s = Broken; }
+                break;
+            case Yellow:
+                s = Red;
+                break;
+            default:
+                break;
+        }
+        if (s != before) {
+            changes++;
+        }
+        if (s == Broken && broken_at < 0) {
+            broken_at = i;
+        }
+    }
+    print("fsm3 state=");
+    print_int(s);
+    print(" changes=");
+    print_int(changes);
+    print(" broken_at=");
+    print_int(broken_at);
+    print("\n");
+}
+
+func int steps_of(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+
+func void collatz4(int lo, int hi) {
+    var int best = lo;
+    var int best_steps = -1;
+    var int total = 0;
+    for (var int i = lo; i < hi; i++) {
+        var int s = steps_of(i);
+        total += s;
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("collatz4 best=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print(" total=");
+    print_int(total);
+    print("\n");
+}
+
+func main() {
+    search0();
+    rpn1();
+    sortpass2();
+    fsm3();
+    collatz4(4, 105);
+    return 0;
+}

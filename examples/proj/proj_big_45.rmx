@@ -1,0 +1,148 @@
+func void sortpass0() {
+    var array int [13] a = {34, 5, -11, -3, 4, 58, 3, 53, -11, -29, 40, 41, -27};
+    var int swaps = 0;
+    for (var int i = 0; i < 13; i++) {
+        for (var int j = 0; j < 13 - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                var int t = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+                swaps++;
+            }
+        }
+    }
+    print("sortpass0 sorted:");
+    for (var int x in a) {
+        print(" ");
+        print_int(x);
+    }
+    print(" swaps=");
+    print_int(swaps);
+    print("\n");
+}
+
+func void hist1() {
+    var array int [21] v = {43, 29, 55, 85, 33, 29, 68, 92, 89, 81, 85, 75, 56, 43, 77, 6, 7, 31, 89, 65, 76};
+    var array int [6] bins = {0, 0, 0, 0, 0, 0};
+    for (var int x in v) {
+        bins[x % 6]++;
+    }
+    var int biggest = 0;
+    for (var int b = 1; b < 6; b++) {
+        if (bins[b] > bins[biggest]) { biggest = b; }
+    }
+    print("hist1 bins");
+    for (var int b = 0; b < 6; b++) {
+        print(" ");
+        print_int(bins[b]);
+    }
+    print(" biggest=");
+    print_int(biggest);
+    print("\n");
+}
+
+func int bank2_apply(int bal, int kind, int amt) {
+    if (kind == 0) { return bal + amt; }
+    if (amt > bal) { return -1; }
+    return bal - amt;
+}
+
+func void bank2() {
+    var array int [14] kinds = {1, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1};
+    var array int [14] amts = {234, 99, 115, 207, 133, 227, 259, 178, 120, 15, 93, 162, 270, 241};
+    var int bal = 100;
+    var int failed = 0;
+    var int peak = bal;
+    for (var int i = 0; i < 14; i++) {
+        var int nb = bank2_apply(bal, kinds[i], amts[i]);
+        if (nb < 0) {
+            failed++;
+        } else {
+            bal = nb;
+        }
+        if (bal > peak) { peak = bal; }
+    }
+    print("bank2 balance=");
+    print_int(bal);
+    print(" failed=");
+    print_int(failed);
+    print(" peak=");
+    print_int(peak);
+    print("\n");
+}
+
+func int bsearch(ptr[int] a, int n, int key) {
+    var int lo = 0;
+    var int hi = n - 1;
+    while (lo <= hi) {
+        var int mid = (lo + hi) / 2;
+        if (a[mid] == key) { return mid; }
+        if (a[mid] < key) { lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return -1;
+}
+
+func void search3() {
+    var array int [15] a = {13, 69, 73, 76, 77, 108, 151, 159, 166, 167, 179, 186, 187, 195, 198};
+    var array int [4] q = {186, 179, 151, 47};
+    var int found = 0;
+    for (var int i = 0; i < 4; i++) {
+        var int r = bsearch(&a, 15, q[i]);
+        print_int(r);
+        print(" ");
+        if (r >= 0) { found++; }
+    }
+    print("search3 found=");
+    print_int(found);
+    print("\n");
+}
+
+enum Light4 {
+    Red, Green, Yellow, Broken
+}
+
+func void fsm4() {
+    var array int [16] ev = {0, 3, 2, 3, 3, 1, 1, 2, 2, 2, 0, 3, 0, 2, 0, 3};
+    var int s = Red;
+    var int changes = 0;
+    var int broken_at = -1;
+    for (var int i = 0; i < 16; i++) {
+        var int before = s;
+        switch (s) {
+            case Red:
+                if (ev[i] == 1) { s = Green; }
+                break;
+            case Green:
+                if (ev[i] == 2) { s = Yellow; }
+                if (ev[i] == 3) { s = Broken; }
+                break;
+            case Yellow:
+                s = Red;
+                break;
+            default:
+                break;
+        }
+        if (s != before) {
+            changes++;
+        }
+        if (s == Broken && broken_at < 0) {
+            broken_at = i;
+        }
+    }
+    print("fsm4 state=");
+    print_int(s);
+    print(" changes=");
+    print_int(changes);
+    print(" broken_at=");
+    print_int(broken_at);
+    print("\n");
+}
+
+func main() {
+    sortpass0();
+    hist1();
+    bank2();
+    search3();
+    fsm4();
+    return 0;
+}

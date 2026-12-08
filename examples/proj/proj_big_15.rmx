@@ -1,0 +1,145 @@
+func void matmul0() {
+    var array int [16] a = {4, 3, -2, 3, 9, 0, 4, -1, 2, 6, 4, 2, 9, 2, 7, -3};
+    var array int [16] b = {-4, 9, 5, 6, 8, 7, 0, 3, 6, 1, 2, 0, -4, 0, 2, 9};
+    var array int [16] c = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (var int i = 0; i < 4; i++) {
+        for (var int j = 0; j < 4; j++) {
+            var int s = 0;
+            for (var int k = 0; k < 4; k++) {
+                s += a[i * 4 + k] * b[k * 4 + j];
+            }
+            c[i * 4 + j] = s;
+        }
+    }
+    var int trace = 0;
+    for (var int i = 0; i < 4; i++) { trace += c[i * 4 + i]; }
+    print("matmul0 trace=");
+    print_int(trace);
+    print(" corner=");
+    print_int(c[15]);
+    print("\n");
+}
+
+func int bank1_apply(int bal, int kind, int amt) {
+    if (kind == 0) { return bal + amt; }
+    if (amt > bal) { return -1; }
+    return bal - amt;
+}
+
+func void bank1() {
+    var array int [15] kinds = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0};
+    var array int [15] amts = {197, 210, 212, 15, 54, 291, 100, 34, 227, 106, 92, 116, 259, 176, 262};
+    var int bal = 100;
+    var int failed = 0;
+    var int peak = bal;
+    for (var int i = 0; i < 15; i++) {
+        var int nb = bank1_apply(bal, kinds[i], amts[i]);
+        if (nb < 0) {
+            failed++;
+        } else {
+            bal = nb;
+        }
+        if (bal > peak) { peak = bal; }
+    }
+    print("bank1 balance=");
+    print_int(bal);
+    print(" failed=");
+    print_int(failed);
+    print(" peak=");
+    print_int(peak);
+    print("\n");
+}
+
+func void rpn2() {
+    var array int [9] prog = {9, 8, 12, 7, 10, 4, 10, 7, 11};
+    var array int [16] st = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    var int sp = 0;
+    for (var int i = 0; i < 9; i++) {
+        var int t = prog[i];
+        if (t < 10) {
+            st[sp] = t;
+            sp++;
+        } else {
+            sp--;
+            var int b = st[sp];
+            sp--;
+            var int a = st[sp];
+            var int r = 0;
+            if (t == 10) { r = a + b; }
+            if (t == 11) { r = a - b; }
+            if (t == 12) { r = a * b; }
+            st[sp] = r;
+            sp++;
+        }
+    }
+    print("rpn2 result=");
+    print_int(st[0]);
+    print(" depth=");
+    print_int(sp);
+    print("\n");
+}
+
+func void ring3() {
+    var array int [6] buf = {0, 0, 0, 0, 0, 0};
+    var int head = 0;
+    var int count = 0;
+    var int dropped = 0;
+    var int sum_out = 0;
+    var array int [17] ops = {1, 2, 7, 3, 7, 9, 9, 7, 2, 0, 2, 6, 5, 2, 2, 2, 1};
+    for (var int i = 0; i < 17; i++) {
+        var int v = ops[i];
+        if (v % 3 == 0) {
+            if (count > 0) {
+                sum_out += buf[head];
+                head = (head + 1) % 6;
+                count--;
+            }
+        } else {
+            if (count == 6) {
+                dropped++;
+            } else {
+                buf[(head + count) % 6] = v;
+                count++;
+            }
+        }
+    }
+    print("ring3 out_sum=");
+    print_int(sum_out);
+    print(" left=");
+    print_int(count);
+    print(" dropped=");
+    print_int(dropped);
+    print("\n");
+}
+
+func void sortpass4() {
+    var array int [13] a = {53, -25, 11, 42, -5, 7, -19, 12, 14, -9, 18, -29, -30};
+    var int swaps = 0;
+    for (var int i = 0; i < 13; i++) {
+        for (var int j = 0; j < 13 - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                var int t = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+                swaps++;
+            }
+        }
+    }
+    print("sortpass4 sorted:");
+    for (var int x in a) {
+        print(" ");
+        print_int(x);
+    }
+    print(" swaps=");
+    print_int(swaps);
+    print("\n");
+}
+
+func main() {
+    matmul0();
+    bank1();
+    rpn2();
+    ring3();
+    sortpass4();
+    return 0;
+}

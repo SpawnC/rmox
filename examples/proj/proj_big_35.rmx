@@ -1,0 +1,152 @@
+func int steps_of(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+
+func void collatz0(int lo, int hi) {
+    var int best = lo;
+    var int best_steps = -1;
+    var int total = 0;
+    for (var int i = lo; i < hi; i++) {
+        var int s = steps_of(i);
+        total += s;
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("collatz0 best=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print(" total=");
+    print_int(total);
+    print("\n");
+}
+
+func void sortpass1() {
+    var array int [8] a = {10, 49, 38, 33, 12, 57, 50, -28};
+    var int swaps = 0;
+    for (var int i = 0; i < 8; i++) {
+        for (var int j = 0; j < 8 - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                var int t = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+                swaps++;
+            }
+        }
+    }
+    print("sortpass1 sorted:");
+    for (var int x in a) {
+        print(" ");
+        print_int(x);
+    }
+    print(" swaps=");
+    print_int(swaps);
+    print("\n");
+}
+
+func void hist2() {
+    var array int [30] v = {94, 40, 45, 40, 0, 32, 59, 45, 40, 15, 44, 85, 95, 93, 23, 13, 90, 63, 29, 85, 25, 30, 91, 16, 96, 4, 94, 46, 61, 23};
+    var array int [3] bins = {0, 0, 0};
+    for (var int x in v) {
+        bins[x % 3]++;
+    }
+    var int biggest = 0;
+    for (var int b = 1; b < 3; b++) {
+        if (bins[b] > bins[biggest]) { biggest = b; }
+    }
+    print("hist2 bins");
+    for (var int b = 0; b < 3; b++) {
+        print(" ");
+        print_int(bins[b]);
+    }
+    print(" biggest=");
+    print_int(biggest);
+    print("\n");
+}
+
+enum Light3 {
+    Red, Green, Yellow, Broken
+}
+
+func void fsm3() {
+    var array int [16] ev = {3, 3, 3, 1, 1, 1, 3, 2, 2, 1, 0, 2, 1, 0, 3, 3};
+    var int s = Red;
+    var int changes = 0;
+    var int broken_at = -1;
+    for (var int i = 0; i < 16; i++) {
+        var int before = s;
+        switch (s) {
+            case Red:
+                if (ev[i] == 1) { s = Green; }
+                break;
+            case Green:
+                if (ev[i] == 2) { s = Yellow; }
+                if (ev[i] == 3) { s = Broken; }
+                break;
+            case Yellow:
+                s = Red;
+                break;
+            default:
+                break;
+        }
+        if (s != before) {
+            changes++;
+        }
+        if (s == Broken && broken_at < 0) {
+            broken_at = i;
+        }
+    }
+    print("fsm3 state=");
+    print_int(s);
+    print(" changes=");
+    print_int(changes);
+    print(" broken_at=");
+    print_int(broken_at);
+    print("\n");
+}
+
+func int bank4_apply(int bal, int kind, int amt) {
+    if (kind == 0) { return bal + amt; }
+    if (amt > bal) { return -1; }
+    return bal - amt;
+}
+
+func void bank4() {
+    var array int [15] kinds = {1, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0};
+    var array int [15] amts = {263, 203, 61, 185, 45, 29, 33, 237, 121, 105, 278, 200, 76, 23, 27};
+    var int bal = 100;
+    var int failed = 0;
+    var int peak = bal;
+    for (var int i = 0; i < 15; i++) {
+        var int nb = bank4_apply(bal, kinds[i], amts[i]);
+        if (nb < 0) {
+            failed++;
+        } else {
+            bal = nb;
+        }
+        if (bal > peak) { peak = bal; }
+    }
+    print("bank4 balance=");
+    print_int(bal);
+    print(" failed=");
+    print_int(failed);
+    print(" peak=");
+    print_int(peak);
+    print("\n");
+}
+
+func main() {
+    collatz0(5, 75);
+    sortpass1();
+    hist2();
+    fsm3();
+    bank4();
+    return 0;
+}

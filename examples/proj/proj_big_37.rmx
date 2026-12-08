@@ -1,0 +1,160 @@
+func void hist0() {
+    var array int [28] v = {42, 74, 47, 82, 18, 12, 76, 88, 70, 59, 41, 20, 6, 28, 4, 72, 61, 51, 73, 17, 44, 24, 45, 56, 52, 10, 67, 9};
+    var array int [6] bins = {0, 0, 0, 0, 0, 0};
+    for (var int x in v) {
+        bins[x % 6]++;
+    }
+    var int biggest = 0;
+    for (var int b = 1; b < 6; b++) {
+        if (bins[b] > bins[biggest]) { biggest = b; }
+    }
+    print("hist0 bins");
+    for (var int b = 0; b < 6; b++) {
+        print(" ");
+        print_int(bins[b]);
+    }
+    print(" biggest=");
+    print_int(biggest);
+    print("\n");
+}
+
+func int neighbors(ptr[int] g, int r, int c) {
+    var int n = 0;
+    for (var int dr = -1; dr <= 1; dr++) {
+        for (var int dc = -1; dc <= 1; dc++) {
+            if (dr == 0 and dc == 0) { continue; }
+            var int rr = r + dr;
+            var int cc = c + dc;
+            if (rr >= 0 and rr < 5 and cc >= 0 and cc < 5) {
+                n += g[rr * 5 + cc];
+            }
+        }
+    }
+    return n;
+}
+
+func void life1() {
+    var array int [25] g = {1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0};
+    var array int [25] nx = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (var int gn = 0; gn < 2; gn++) {
+        for (var int r = 0; r < 5; r++) {
+            for (var int c = 0; c < 5; c++) {
+                var int n = neighbors(&g, r, c);
+                var int alive = g[r * 5 + c];
+                if (alive == 1 and (n == 2 or n == 3)) {
+                    nx[r * 5 + c] = 1;
+                } else if (alive == 0 and n == 3) {
+                    nx[r * 5 + c] = 1;
+                } else {
+                    nx[r * 5 + c] = 0;
+                }
+            }
+        }
+        for (var int i = 0; i < 25; i++) { g[i] = nx[i]; }
+    }
+    var int alive_total = 0;
+    for (var int i = 0; i < 25; i++) { alive_total += g[i]; }
+    print("life1 alive=");
+    print_int(alive_total);
+    print(" center=");
+    print_int(g[12]);
+    print("\n");
+}
+
+func void rpn2() {
+    var array int [7] prog = {3, 4, 12, 1, 11, 3, 12};
+    var array int [16] st = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    var int sp = 0;
+    for (var int i = 0; i < 7; i++) {
+        var int t = prog[i];
+        if (t < 10) {
+            st[sp] = t;
+            sp++;
+        } else {
+            sp--;
+            var int b = st[sp];
+            sp--;
+            var int a = st[sp];
+            var int r = 0;
+            if (t == 10) { r = a + b; }
+            if (t == 11) { r = a - b; }
+            if (t == 12) { r = a * b; }
+            st[sp] = r;
+            sp++;
+        }
+    }
+    print("rpn2 result=");
+    print_int(st[0]);
+    print(" depth=");
+    print_int(sp);
+    print("\n");
+}
+
+func int bank3_apply(int bal, int kind, int amt) {
+    if (kind == 0) { return bal + amt; }
+    if (amt > bal) { return -1; }
+    return bal - amt;
+}
+
+func void bank3() {
+    var array int [15] kinds = {1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 0, 1};
+    var array int [15] amts = {256, 205, 97, 42, 99, 114, 143, 246, 3, 14, 140, 125, 47, 116, 242};
+    var int bal = 100;
+    var int failed = 0;
+    var int peak = bal;
+    for (var int i = 0; i < 15; i++) {
+        var int nb = bank3_apply(bal, kinds[i], amts[i]);
+        if (nb < 0) {
+            failed++;
+        } else {
+            bal = nb;
+        }
+        if (bal > peak) { peak = bal; }
+    }
+    print("bank3 balance=");
+    print_int(bal);
+    print(" failed=");
+    print_int(failed);
+    print(" peak=");
+    print_int(peak);
+    print("\n");
+}
+
+func int steps_of(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+
+func void collatz4(int lo, int hi) {
+    var int best = lo;
+    var int best_steps = -1;
+    var int total = 0;
+    for (var int i = lo; i < hi; i++) {
+        var int s = steps_of(i);
+        total += s;
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("collatz4 best=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print(" total=");
+    print_int(total);
+    print("\n");
+}
+
+func main() {
+    hist0();
+    life1();
+    rpn2();
+    bank3();
+    collatz4(10, 69);
+    return 0;
+}

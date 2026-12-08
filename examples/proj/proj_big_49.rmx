@@ -1,0 +1,148 @@
+func void matmul0() {
+    var array int [9] a = {3, 3, 9, 1, -3, 3, 2, 3, 2};
+    var array int [9] b = {1, 8, 8, 5, 5, 1, -1, 2, -2};
+    var array int [9] c = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (var int i = 0; i < 3; i++) {
+        for (var int j = 0; j < 3; j++) {
+            var int s = 0;
+            for (var int k = 0; k < 3; k++) {
+                s += a[i * 3 + k] * b[k * 3 + j];
+            }
+            c[i * 3 + j] = s;
+        }
+    }
+    var int trace = 0;
+    for (var int i = 0; i < 3; i++) { trace += c[i * 3 + i]; }
+    print("matmul0 trace=");
+    print_int(trace);
+    print(" corner=");
+    print_int(c[8]);
+    print("\n");
+}
+
+func int steps_of(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+
+func void collatz1(int lo, int hi) {
+    var int best = lo;
+    var int best_steps = -1;
+    var int total = 0;
+    for (var int i = lo; i < hi; i++) {
+        var int s = steps_of(i);
+        total += s;
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("collatz1 best=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print(" total=");
+    print_int(total);
+    print("\n");
+}
+
+enum Light2 {
+    Red, Green, Yellow, Broken
+}
+
+func void fsm2() {
+    var array int [14] ev = {2, 3, 1, 2, 1, 3, 0, 2, 2, 2, 2, 0, 0, 1};
+    var int s = Red;
+    var int changes = 0;
+    var int broken_at = -1;
+    for (var int i = 0; i < 14; i++) {
+        var int before = s;
+        switch (s) {
+            case Red:
+                if (ev[i] == 1) { s = Green; }
+                break;
+            case Green:
+                if (ev[i] == 2) { s = Yellow; }
+                if (ev[i] == 3) { s = Broken; }
+                break;
+            case Yellow:
+                s = Red;
+                break;
+            default:
+                break;
+        }
+        if (s != before) {
+            changes++;
+        }
+        if (s == Broken && broken_at < 0) {
+            broken_at = i;
+        }
+    }
+    print("fsm2 state=");
+    print_int(s);
+    print(" changes=");
+    print_int(changes);
+    print(" broken_at=");
+    print_int(broken_at);
+    print("\n");
+}
+
+func int moves_of(int n, int a, int b, int c) {
+    if (n == 0) { return 0; }
+    return moves_of(n - 1, a, c, b) + 1 + moves_of(n - 1, c, b, a);
+}
+
+func void hanoi3() {
+    var int m = moves_of(6, 1, 3, 2);
+    print("hanoi3 moves=");
+    print_int(m);
+    print(" check=");
+    print_int(m == (1 << 6) - 1);
+    print("\n");
+}
+
+func void ring4() {
+    var array int [4] buf = {0, 0, 0, 0};
+    var int head = 0;
+    var int count = 0;
+    var int dropped = 0;
+    var int sum_out = 0;
+    var array int [16] ops = {7, 2, 3, 1, 5, 3, 5, 3, 6, 4, 3, 0, 2, 1, 1, 6};
+    for (var int i = 0; i < 16; i++) {
+        var int v = ops[i];
+        if (v % 3 == 0) {
+            if (count > 0) {
+                sum_out += buf[head];
+                head = (head + 1) % 4;
+                count--;
+            }
+        } else {
+            if (count == 4) {
+                dropped++;
+            } else {
+                buf[(head + count) % 4] = v;
+                count++;
+            }
+        }
+    }
+    print("ring4 out_sum=");
+    print_int(sum_out);
+    print(" left=");
+    print_int(count);
+    print(" dropped=");
+    print_int(dropped);
+    print("\n");
+}
+
+func main() {
+    matmul0();
+    collatz1(5, 123);
+    fsm2();
+    hanoi3();
+    ring4();
+    return 0;
+}

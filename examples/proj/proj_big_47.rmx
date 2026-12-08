@@ -1,0 +1,136 @@
+func void hist0() {
+    var array int [24] v = {40, 4, 59, 49, 29, 39, 22, 60, 52, 56, 76, 18, 43, 81, 93, 55, 20, 13, 63, 68, 60, 47, 96, 83};
+    var array int [5] bins = {0, 0, 0, 0, 0};
+    for (var int x in v) {
+        bins[x % 5]++;
+    }
+    var int biggest = 0;
+    for (var int b = 1; b < 5; b++) {
+        if (bins[b] > bins[biggest]) { biggest = b; }
+    }
+    print("hist0 bins");
+    for (var int b = 0; b < 5; b++) {
+        print(" ");
+        print_int(bins[b]);
+    }
+    print(" biggest=");
+    print_int(biggest);
+    print("\n");
+}
+
+func int steps_of(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+
+func void collatz1(int lo, int hi) {
+    var int best = lo;
+    var int best_steps = -1;
+    var int total = 0;
+    for (var int i = lo; i < hi; i++) {
+        var int s = steps_of(i);
+        total += s;
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("collatz1 best=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print(" total=");
+    print_int(total);
+    print("\n");
+}
+
+func void sortpass2() {
+    var array int [13] a = {17, 46, 51, 56, -11, 43, -12, 47, -16, -6, 39, 14, 37};
+    var int swaps = 0;
+    for (var int i = 0; i < 13; i++) {
+        for (var int j = 0; j < 13 - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                var int t = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+                swaps++;
+            }
+        }
+    }
+    print("sortpass2 sorted:");
+    for (var int x in a) {
+        print(" ");
+        print_int(x);
+    }
+    print(" swaps=");
+    print_int(swaps);
+    print("\n");
+}
+
+func void sieve3(int lim) {
+    var array int [100] flags = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (var int i = 0; i < 100; i++) { flags[i] = 1; }
+    flags[0] = 0;
+    flags[1] = 0;
+    for (var int p = 2; p * p < lim; p++) {
+        if (flags[p] == 1) {
+            for (var int q = p * p; q < lim; q += p) { flags[q] = 0; }
+        }
+    }
+    var int count = 0;
+    var int total = 0;
+    for (var int i = 2; i < lim; i++) {
+        if (flags[i] == 1) {
+            count++;
+            total += i;
+        }
+    }
+    print("sieve3 count=");
+    print_int(count);
+    print(" sum=");
+    print_int(total);
+    print("\n");
+}
+
+func int bank4_apply(int bal, int kind, int amt) {
+    if (kind == 0) { return bal + amt; }
+    if (amt > bal) { return -1; }
+    return bal - amt;
+}
+
+func void bank4() {
+    var array int [17] kinds = {0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0};
+    var array int [17] amts = {201, 133, 51, 273, 292, 73, 285, 42, 82, 126, 249, 91, 15, 167, 194, 159, 225};
+    var int bal = 100;
+    var int failed = 0;
+    var int peak = bal;
+    for (var int i = 0; i < 17; i++) {
+        var int nb = bank4_apply(bal, kinds[i], amts[i]);
+        if (nb < 0) {
+            failed++;
+        } else {
+            bal = nb;
+        }
+        if (bal > peak) { peak = bal; }
+    }
+    print("bank4 balance=");
+    print_int(bal);
+    print(" failed=");
+    print_int(failed);
+    print(" peak=");
+    print_int(peak);
+    print("\n");
+}
+
+func main() {
+    hist0();
+    collatz1(2, 103);
+    sortpass2();
+    sieve3(88);
+    bank4();
+    return 0;
+}

@@ -1,0 +1,131 @@
+func int bank0_apply(int bal, int kind, int amt) {
+    if (kind == 0) { return bal + amt; }
+    if (amt > bal) { return -1; }
+    return bal - amt;
+}
+
+func void bank0() {
+    var array int [15] kinds = {1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0};
+    var array int [15] amts = {44, 194, 239, 118, 115, 229, 279, 114, 187, 271, 44, 31, 52, 5, 285};
+    var int bal = 100;
+    var int failed = 0;
+    var int peak = bal;
+    for (var int i = 0; i < 15; i++) {
+        var int nb = bank0_apply(bal, kinds[i], amts[i]);
+        if (nb < 0) {
+            failed++;
+        } else {
+            bal = nb;
+        }
+        if (bal > peak) { peak = bal; }
+    }
+    print("bank0 balance=");
+    print_int(bal);
+    print(" failed=");
+    print_int(failed);
+    print(" peak=");
+    print_int(peak);
+    print("\n");
+}
+
+func void sortpass1() {
+    var array int [11] a = {46, 55, 43, -4, 2, 59, 24, 32, -3, 24, 15};
+    var int swaps = 0;
+    for (var int i = 0; i < 11; i++) {
+        for (var int j = 0; j < 11 - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                var int t = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+                swaps++;
+            }
+        }
+    }
+    print("sortpass1 sorted:");
+    for (var int x in a) {
+        print(" ");
+        print_int(x);
+    }
+    print(" swaps=");
+    print_int(swaps);
+    print("\n");
+}
+
+func void hist2() {
+    var array int [22] v = {54, 64, 0, 64, 48, 81, 14, 62, 78, 28, 59, 47, 84, 37, 14, 68, 69, 88, 19, 3, 3, 23};
+    var array int [4] bins = {0, 0, 0, 0};
+    for (var int x in v) {
+        bins[x % 4]++;
+    }
+    var int biggest = 0;
+    for (var int b = 1; b < 4; b++) {
+        if (bins[b] > bins[biggest]) { biggest = b; }
+    }
+    print("hist2 bins");
+    for (var int b = 0; b < 4; b++) {
+        print(" ");
+        print_int(bins[b]);
+    }
+    print(" biggest=");
+    print_int(biggest);
+    print("\n");
+}
+
+func int rev(int n) {
+    var int r = 0;
+    while (n > 0) {
+        r = r * 10 + n % 10;
+        n = n / 10;
+    }
+    return r;
+}
+
+func int dsum(int n) {
+    var int s = 0;
+    while (n > 0) {
+        s += n % 10;
+        n = n / 10;
+    }
+    return s;
+}
+
+func void digits3() {
+    var array int [5] v = {67581, 60971, 16901, 27215, 29263};
+    var int pals = 0;
+    var int total = 0;
+    for (var int x in v) {
+        var int r = rev(x);
+        if (r == x) { pals++; }
+        total += dsum(x);
+    }
+    print("digits3 pals=");
+    print_int(pals);
+    print(" dsum=");
+    print_int(total);
+    print(" last_rev=");
+    print_int(rev(v[4]));
+    print("\n");
+}
+
+func int moves_of(int n, int a, int b, int c) {
+    if (n == 0) { return 0; }
+    return moves_of(n - 1, a, c, b) + 1 + moves_of(n - 1, c, b, a);
+}
+
+func void hanoi4() {
+    var int m = moves_of(6, 1, 3, 2);
+    print("hanoi4 moves=");
+    print_int(m);
+    print(" check=");
+    print_int(m == (1 << 6) - 1);
+    print("\n");
+}
+
+func main() {
+    bank0();
+    sortpass1();
+    hist2();
+    digits3();
+    hanoi4();
+    return 0;
+}

@@ -1,0 +1,163 @@
+func void sieve0(int lim) {
+    var array int [100] flags = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (var int i = 0; i < 100; i++) { flags[i] = 1; }
+    flags[0] = 0;
+    flags[1] = 0;
+    for (var int p = 2; p * p < lim; p++) {
+        if (flags[p] == 1) {
+            for (var int q = p * p; q < lim; q += p) { flags[q] = 0; }
+        }
+    }
+    var int count = 0;
+    var int total = 0;
+    for (var int i = 2; i < lim; i++) {
+        if (flags[i] == 1) {
+            count++;
+            total += i;
+        }
+    }
+    print("sieve0 count=");
+    print_int(count);
+    print(" sum=");
+    print_int(total);
+    print("\n");
+}
+
+func int bsearch(ptr[int] a, int n, int key) {
+    var int lo = 0;
+    var int hi = n - 1;
+    while (lo <= hi) {
+        var int mid = (lo + hi) / 2;
+        if (a[mid] == key) { return mid; }
+        if (a[mid] < key) { lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return -1;
+}
+
+func void search1() {
+    var array int [16] a = {2, 14, 28, 97, 98, 105, 106, 110, 116, 117, 135, 137, 139, 173, 176, 196};
+    var array int [4] q = {135, 137, 105, 109};
+    var int found = 0;
+    for (var int i = 0; i < 4; i++) {
+        var int r = bsearch(&a, 16, q[i]);
+        print_int(r);
+        print(" ");
+        if (r >= 0) { found++; }
+    }
+    print("search1 found=");
+    print_int(found);
+    print("\n");
+}
+
+func int steps_of(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+
+func void collatz2(int lo, int hi) {
+    var int best = lo;
+    var int best_steps = -1;
+    var int total = 0;
+    for (var int i = lo; i < hi; i++) {
+        var int s = steps_of(i);
+        total += s;
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("collatz2 best=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print(" total=");
+    print_int(total);
+    print("\n");
+}
+
+func void ring3() {
+    var array int [5] buf = {0, 0, 0, 0, 0};
+    var int head = 0;
+    var int count = 0;
+    var int dropped = 0;
+    var int sum_out = 0;
+    var array int [14] ops = {1, 7, 0, 3, 2, 5, 5, 9, 0, 3, 5, 1, 4, 0};
+    for (var int i = 0; i < 14; i++) {
+        var int v = ops[i];
+        if (v % 3 == 0) {
+            if (count > 0) {
+                sum_out += buf[head];
+                head = (head + 1) % 5;
+                count--;
+            }
+        } else {
+            if (count == 5) {
+                dropped++;
+            } else {
+                buf[(head + count) % 5] = v;
+                count++;
+            }
+        }
+    }
+    print("ring3 out_sum=");
+    print_int(sum_out);
+    print(" left=");
+    print_int(count);
+    print(" dropped=");
+    print_int(dropped);
+    print("\n");
+}
+
+enum Light4 {
+    Red, Green, Yellow, Broken
+}
+
+func void fsm4() {
+    var array int [22] ev = {2, 0, 2, 2, 1, 0, 0, 0, 0, 3, 0, 3, 3, 3, 0, 2, 2, 3, 0, 0, 0, 2};
+    var int s = Red;
+    var int changes = 0;
+    var int broken_at = -1;
+    for (var int i = 0; i < 22; i++) {
+        var int before = s;
+        switch (s) {
+            case Red:
+                if (ev[i] == 1) { s = Green; }
+                break;
+            case Green:
+                if (ev[i] == 2) { s = Yellow; }
+                if (ev[i] == 3) { s = Broken; }
+                break;
+            case Yellow:
+                s = Red;
+                break;
+            default:
+                break;
+        }
+        if (s != before) {
+            changes++;
+        }
+        if (s == Broken && broken_at < 0) {
+            broken_at = i;
+        }
+    }
+    print("fsm4 state=");
+    print_int(s);
+    print(" changes=");
+    print_int(changes);
+    print(" broken_at=");
+    print_int(broken_at);
+    print("\n");
+}
+
+func main() {
+    sieve0(49);
+    search1();
+    collatz2(10, 140);
+    ring3();
+    fsm4();
+    return 0;
+}

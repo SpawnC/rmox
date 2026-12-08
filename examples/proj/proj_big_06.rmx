@@ -1,0 +1,148 @@
+func int bsearch(ptr[int] a, int n, int key) {
+    var int lo = 0;
+    var int hi = n - 1;
+    while (lo <= hi) {
+        var int mid = (lo + hi) / 2;
+        if (a[mid] == key) { return mid; }
+        if (a[mid] < key) { lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return -1;
+}
+
+func void search0() {
+    var array int [14] a = {20, 33, 74, 78, 81, 112, 117, 120, 124, 126, 167, 177, 187, 192};
+    var array int [4] q = {192, 33, 167, 42};
+    var int found = 0;
+    for (var int i = 0; i < 4; i++) {
+        var int r = bsearch(&a, 14, q[i]);
+        print_int(r);
+        print(" ");
+        if (r >= 0) { found++; }
+    }
+    print("search0 found=");
+    print_int(found);
+    print("\n");
+}
+
+func void ring1() {
+    var array int [6] buf = {0, 0, 0, 0, 0, 0};
+    var int head = 0;
+    var int count = 0;
+    var int dropped = 0;
+    var int sum_out = 0;
+    var array int [19] ops = {7, 6, 8, 4, 9, 0, 5, 9, 1, 2, 5, 7, 3, 9, 7, 4, 6, 7, 1};
+    for (var int i = 0; i < 19; i++) {
+        var int v = ops[i];
+        if (v % 3 == 0) {
+            if (count > 0) {
+                sum_out += buf[head];
+                head = (head + 1) % 6;
+                count--;
+            }
+        } else {
+            if (count == 6) {
+                dropped++;
+            } else {
+                buf[(head + count) % 6] = v;
+                count++;
+            }
+        }
+    }
+    print("ring1 out_sum=");
+    print_int(sum_out);
+    print(" left=");
+    print_int(count);
+    print(" dropped=");
+    print_int(dropped);
+    print("\n");
+}
+
+func void matmul2() {
+    var array int [9] a = {6, 7, 0, -4, 0, 4, 2, 2, 8};
+    var array int [9] b = {0, 7, 6, 0, 1, 4, 3, 9, -1};
+    var array int [9] c = {0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (var int i = 0; i < 3; i++) {
+        for (var int j = 0; j < 3; j++) {
+            var int s = 0;
+            for (var int k = 0; k < 3; k++) {
+                s += a[i * 3 + k] * b[k * 3 + j];
+            }
+            c[i * 3 + j] = s;
+        }
+    }
+    var int trace = 0;
+    for (var int i = 0; i < 3; i++) { trace += c[i * 3 + i]; }
+    print("matmul2 trace=");
+    print_int(trace);
+    print(" corner=");
+    print_int(c[8]);
+    print("\n");
+}
+
+func void rpn3() {
+    var array int [11] prog = {9, 8, 10, 2, 12, 1, 12, 7, 10, 1, 11};
+    var array int [16] st = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    var int sp = 0;
+    for (var int i = 0; i < 11; i++) {
+        var int t = prog[i];
+        if (t < 10) {
+            st[sp] = t;
+            sp++;
+        } else {
+            sp--;
+            var int b = st[sp];
+            sp--;
+            var int a = st[sp];
+            var int r = 0;
+            if (t == 10) { r = a + b; }
+            if (t == 11) { r = a - b; }
+            if (t == 12) { r = a * b; }
+            st[sp] = r;
+            sp++;
+        }
+    }
+    print("rpn3 result=");
+    print_int(st[0]);
+    print(" depth=");
+    print_int(sp);
+    print("\n");
+}
+
+func int steps_of(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+
+func void collatz4(int lo, int hi) {
+    var int best = lo;
+    var int best_steps = -1;
+    var int total = 0;
+    for (var int i = lo; i < hi; i++) {
+        var int s = steps_of(i);
+        total += s;
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("collatz4 best=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print(" total=");
+    print_int(total);
+    print("\n");
+}
+
+func main() {
+    search0();
+    ring1();
+    matmul2();
+    rpn3();
+    collatz4(5, 94);
+    return 0;
+}

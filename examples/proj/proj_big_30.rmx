@@ -1,0 +1,142 @@
+func void sortpass0() {
+    var array int [8] a = {9, -12, 35, 9, 21, 32, -23, -2};
+    var int swaps = 0;
+    for (var int i = 0; i < 8; i++) {
+        for (var int j = 0; j < 8 - 1 - i; j++) {
+            if (a[j] > a[j + 1]) {
+                var int t = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+                swaps++;
+            }
+        }
+    }
+    print("sortpass0 sorted:");
+    for (var int x in a) {
+        print(" ");
+        print_int(x);
+    }
+    print(" swaps=");
+    print_int(swaps);
+    print("\n");
+}
+
+func void ring1() {
+    var array int [6] buf = {0, 0, 0, 0, 0, 0};
+    var int head = 0;
+    var int count = 0;
+    var int dropped = 0;
+    var int sum_out = 0;
+    var array int [19] ops = {0, 1, 5, 8, 6, 0, 3, 7, 7, 2, 9, 1, 0, 5, 7, 4, 0, 9, 5};
+    for (var int i = 0; i < 19; i++) {
+        var int v = ops[i];
+        if (v % 3 == 0) {
+            if (count > 0) {
+                sum_out += buf[head];
+                head = (head + 1) % 6;
+                count--;
+            }
+        } else {
+            if (count == 6) {
+                dropped++;
+            } else {
+                buf[(head + count) % 6] = v;
+                count++;
+            }
+        }
+    }
+    print("ring1 out_sum=");
+    print_int(sum_out);
+    print(" left=");
+    print_int(count);
+    print(" dropped=");
+    print_int(dropped);
+    print("\n");
+}
+
+func int rev(int n) {
+    var int r = 0;
+    while (n > 0) {
+        r = r * 10 + n % 10;
+        n = n / 10;
+    }
+    return r;
+}
+
+func int dsum(int n) {
+    var int s = 0;
+    while (n > 0) {
+        s += n % 10;
+        n = n / 10;
+    }
+    return s;
+}
+
+func void digits2() {
+    var array int [7] v = {56817, 63846, 65599, 82081, 52817, 15593, 39256};
+    var int pals = 0;
+    var int total = 0;
+    for (var int x in v) {
+        var int r = rev(x);
+        if (r == x) { pals++; }
+        total += dsum(x);
+    }
+    print("digits2 pals=");
+    print_int(pals);
+    print(" dsum=");
+    print_int(total);
+    print(" last_rev=");
+    print_int(rev(v[6]));
+    print("\n");
+}
+
+func void matmul3() {
+    var array int [16] a = {9, 4, 0, 4, 1, 8, -4, 1, 4, 0, 7, 3, 1, 4, 8, 3};
+    var array int [16] b = {5, 0, 7, 9, 2, 8, 9, -3, 4, -4, 8, 8, -1, 0, 4, 2};
+    var array int [16] c = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (var int i = 0; i < 4; i++) {
+        for (var int j = 0; j < 4; j++) {
+            var int s = 0;
+            for (var int k = 0; k < 4; k++) {
+                s += a[i * 4 + k] * b[k * 4 + j];
+            }
+            c[i * 4 + j] = s;
+        }
+    }
+    var int trace = 0;
+    for (var int i = 0; i < 4; i++) { trace += c[i * 4 + i]; }
+    print("matmul3 trace=");
+    print_int(trace);
+    print(" corner=");
+    print_int(c[15]);
+    print("\n");
+}
+
+func void hist4() {
+    var array int [30] v = {39, 29, 29, 56, 3, 60, 67, 64, 33, 19, 19, 20, 33, 37, 76, 96, 97, 39, 61, 97, 99, 86, 18, 40, 37, 56, 95, 79, 96, 75};
+    var array int [4] bins = {0, 0, 0, 0};
+    for (var int x in v) {
+        bins[x % 4]++;
+    }
+    var int biggest = 0;
+    for (var int b = 1; b < 4; b++) {
+        if (bins[b] > bins[biggest]) { biggest = b; }
+    }
+    print("hist4 bins");
+    for (var int b = 0; b < 4; b++) {
+        print(" ");
+        print_int(bins[b]);
+    }
+    print(" biggest=");
+    print_int(biggest);
+    print("\n");
+}
+
+func main() {
+    sortpass0();
+    ring1();
+    digits2();
+    matmul3();
+    hist4();
+    return 0;
+}

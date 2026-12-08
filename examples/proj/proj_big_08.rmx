@@ -1,0 +1,145 @@
+func void hist0() {
+    var array int [24] v = {15, 32, 75, 20, 36, 52, 42, 62, 93, 50, 96, 4, 83, 58, 46, 79, 64, 86, 0, 74, 12, 13, 0, 1};
+    var array int [5] bins = {0, 0, 0, 0, 0};
+    for (var int x in v) {
+        bins[x % 5]++;
+    }
+    var int biggest = 0;
+    for (var int b = 1; b < 5; b++) {
+        if (bins[b] > bins[biggest]) { biggest = b; }
+    }
+    print("hist0 bins");
+    for (var int b = 0; b < 5; b++) {
+        print(" ");
+        print_int(bins[b]);
+    }
+    print(" biggest=");
+    print_int(biggest);
+    print("\n");
+}
+
+func void ring1() {
+    var array int [4] buf = {0, 0, 0, 0};
+    var int head = 0;
+    var int count = 0;
+    var int dropped = 0;
+    var int sum_out = 0;
+    var array int [16] ops = {1, 4, 3, 1, 6, 7, 2, 3, 1, 7, 6, 5, 6, 0, 8, 3};
+    for (var int i = 0; i < 16; i++) {
+        var int v = ops[i];
+        if (v % 3 == 0) {
+            if (count > 0) {
+                sum_out += buf[head];
+                head = (head + 1) % 4;
+                count--;
+            }
+        } else {
+            if (count == 4) {
+                dropped++;
+            } else {
+                buf[(head + count) % 4] = v;
+                count++;
+            }
+        }
+    }
+    print("ring1 out_sum=");
+    print_int(sum_out);
+    print(" left=");
+    print_int(count);
+    print(" dropped=");
+    print_int(dropped);
+    print("\n");
+}
+
+func int steps_of(int n) {
+    var int c = 0;
+    while (n != 1) {
+        if (n % 2 == 0) { n = n / 2; } else { n = 3 * n + 1; }
+        c++;
+    }
+    return c;
+}
+
+func void collatz2(int lo, int hi) {
+    var int best = lo;
+    var int best_steps = -1;
+    var int total = 0;
+    for (var int i = lo; i < hi; i++) {
+        var int s = steps_of(i);
+        total += s;
+        if (s > best_steps) {
+            best_steps = s;
+            best = i;
+        }
+    }
+    print("collatz2 best=");
+    print_int(best);
+    print(" steps=");
+    print_int(best_steps);
+    print(" total=");
+    print_int(total);
+    print("\n");
+}
+
+func void sieve3(int lim) {
+    var array int [100] flags = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (var int i = 0; i < 100; i++) { flags[i] = 1; }
+    flags[0] = 0;
+    flags[1] = 0;
+    for (var int p = 2; p * p < lim; p++) {
+        if (flags[p] == 1) {
+            for (var int q = p * p; q < lim; q += p) { flags[q] = 0; }
+        }
+    }
+    var int count = 0;
+    var int total = 0;
+    for (var int i = 2; i < lim; i++) {
+        if (flags[i] == 1) {
+            count++;
+            total += i;
+        }
+    }
+    print("sieve3 count=");
+    print_int(count);
+    print(" sum=");
+    print_int(total);
+    print("\n");
+}
+
+func void rpn4() {
+    var array int [7] prog = {3, 9, 12, 6, 11, 8, 12};
+    var array int [16] st = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    var int sp = 0;
+    for (var int i = 0; i < 7; i++) {
+        var int t = prog[i];
+        if (t < 10) {
+            st[sp] = t;
+            sp++;
+        } else {
+            sp--;
+            var int b = st[sp];
+            sp--;
+            var int a = st[sp];
+            var int r = 0;
+            if (t == 10) { r = a + b; }
+            if (t == 11) { r = a - b; }
+            if (t == 12) { r = a * b; }
+            st[sp] = r;
+            sp++;
+        }
+    }
+    print("rpn4 result=");
+    print_int(st[0]);
+    print(" depth=");
+    print_int(sp);
+    print("\n");
+}
+
+func main() {
+    hist0();
+    ring1();
+    collatz2(7, 52);
+    sieve3(58);
+    rpn4();
+    return 0;
+}
