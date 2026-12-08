@@ -1,0 +1,8 @@
+func main() {
+    var int z = zero;
+    var int y = 8 + z;
+    var int w = (y * 3) - zero;
+    print_int(w);
+    print("\n");
+    return 0;
+}

@@ -1,0 +1,7 @@
+func main() {
+    var int x = zero;
+    x = x + 8;
+    print_int(x);
+    print("\n");
+    return 0;
+}

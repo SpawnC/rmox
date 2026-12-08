@@ -1,0 +1,8 @@
+func main() {
+    var string s = zero;
+    if (s == zero) { print("empty "); }
+    var string t = "gamma";
+    if (t != zero) { print("set "); }
+    print("\n");
+    return 0;
+}

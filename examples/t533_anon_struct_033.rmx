@@ -1,0 +1,17 @@
+struct Box {
+    int w;
+    int h;
+    int d;
+}
+
+func Box cube(int s) {
+    return {s, s, s};
+}
+
+func main() {
+    var Box b = cube(23);
+    b.d = b.d + 2;
+    print_int(b.w * b.h * b.d);
+    print("\n");
+    return 0;
+}

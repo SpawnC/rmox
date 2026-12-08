@@ -1,0 +1,9 @@
+func main() {
+    var int x = 110;
+    x >>= 2;
+    x <<= 3;
+    x |= 149;
+    print_int(x);
+    print("\n");
+    return 0;
+}

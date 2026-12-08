@@ -1,0 +1,10 @@
+func main() {
+    var ptr[int] p = zero;
+    var int c = 0;
+    for (var int i = 0; i < 5; i++) {
+        if (p == zero) { c++; }
+    }
+    print_int(c);
+    print("\n");
+    return 0;
+}
