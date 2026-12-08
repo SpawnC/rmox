@@ -14,7 +14,7 @@ Current release: **1.8**
 
 ## Features
 
-- Static types (no C-style `NULL`; future null is `zero`)
+- Static types (no C-style `NULL`)
 - Native x86-64 code generation (System V AMD64)
 - Functions, recursion, structs, enums
 - Typed pointers `ptr[T]` and fixed arrays `array T [N]`
