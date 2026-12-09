@@ -2,7 +2,7 @@
 
 Statically typed systems language for Linux x86-64. Source files use `.rmx`.
 
-Compiler version: **1.8**
+Compiler version: **1.9**
 
 Build the compiler:
 
@@ -24,11 +24,16 @@ char      // one byte
 string    // pointer to zero-terminated bytes
 void      // only as a return type
 
-ptr[T]           // pointer to T
-array T [N]      // fixed array of N elements of type T
+ptr[T]              // pointer to T
+array T [N]         // fixed array of N elements of type T
+ptr[array T [N]]    // pointer to a fixed array
+any / voidptr       // untyped pointer
+ptr[func(...)->R]   // function pointer
 ```
 
-No `NULL`. Writing `null` or `NULL` is a moral error and is rejected.
+Keyword `zero` is int `0` and is the readable stand-in for a null pointer value.
+
+C-style `NULL` / `null` is a moral error and is rejected.
 
 Structs and enums are user-defined types (see below).
 
@@ -42,6 +47,7 @@ var float f = 3.14;
 var bool ok = true;
 var string s = "hello";
 var char c = 'A';
+var int z = zero;
 
 x = 20;
 x += 1;
@@ -77,6 +83,8 @@ Logical:
 &&  ||  !
 ```
 
+`&&` and `||` short-circuit. Their value is always `0` or `1` (not the operand value).
+
 Bitwise:
 
 ```rmox
@@ -90,6 +98,7 @@ Other:
 !b      // logical not
 &x      // address of
 *p      // dereference
+p^      // postfix dereference
 ```
 
 Compound assignment: `+= -= *= /= %= &= |= ^= <<= >>=`.
@@ -97,6 +106,8 @@ Compound assignment: `+= -= *= /= %= &= |= ^= <<= >>=`.
 String `==` / `!=` compare contents (not pointers).
 
 `int` and `float` promote automatically in mixed arithmetic.
+
+Precedence is C-like: `* / %` bind tighter than `+ -`, which bind tighter than `<< >>`, then comparisons, then `&`, `^`, `|`, then `&&`, then `||`.
 
 ---
 
@@ -153,7 +164,7 @@ switch (x) {
 }
 ```
 
-`break` and `continue` work in loops. `var` is allowed inside case bodies.
+Only one `default` is allowed. `break` and `continue` work in loops. `var` is allowed inside case bodies.
 
 ---
 
@@ -169,8 +180,8 @@ func main() -> int {
 }
 ```
 
-Return type may be written before the name or after `->`.  
-`func main()` without a type defaults to `int`.  
+Return type may be written before the name or after `->`.
+`func main()` without a type defaults to `int`.
 `->` must be followed by a type.
 
 Mutual recursion is supported. More than six arguments are passed on the stack.
@@ -183,68 +194,29 @@ export func int helper(int x) {
 
 ---
 
-## Structs
-
-```rmox
-struct Point {
-    int x;
-    int y;
-}
-
-struct Vec3 {
-    int x;
-    int y;
-    int z;
-}
-
-func Vec3 mk() {
-    return {1, 2, 3};
-}
-
-func main() -> int {
-    var Vec3 v = {10, 20, 30};
-    print_int(v.x + v.y + v.z);
-    print_int(mk().y);
-    return 0;
-}
-```
-
-Nested structs:
-
-```rmox
-struct Line {
-    Point a;
-    Point b;
-}
-
-var Line L = { {1, 2}, {3, 4} };
-print_int(L.a.x);
-```
-
----
-
-## Enums
-
-```rmox
-enum Color {
-    Red,
-    Green = 5,
-    Blue
-}
-```
-
----
-
-## Arrays
+## Arrays and len
 
 ```rmox
 var array int [4] xs = {1, 2, 3, 4};
-xs[0] = 99;
+print_int(xs[0]);
+xs[1] = 20;
 print_int(len(xs));   // 4
 ```
 
-The length of the initializer must match `[N]`.  
-Out-of-bounds access aborts at runtime.
+The length of the initializer must match `[N]`.
+`len` of a fixed array is folded at compile time when the size is known.
+
+### Array pointers
+
+```rmox
+var array int [4] a = {10, 20, 30, 40};
+var ptr[array int [4]] p = &a;
+print_int(p[0]);
+print_int(p[2]);
+p[1] = 99;
+```
+
+`&` on an array yields `ptr[array T [N]]` (no silent decay to element pointer). Indexing through that pointer yields the element type.
 
 ---
 
@@ -255,6 +227,9 @@ var int x = 10;
 var ptr[int] p = &x;
 print_int(*p);
 *p = 20;
+print_int(p^);
+
+var any q = zero;
 ```
 
 Function pointers:
@@ -271,6 +246,33 @@ func main() -> int {
 
 ---
 
+## Structs and enums
+
+```rmox
+struct Point {
+    int x;
+    int y;
+}
+
+enum Color {
+    Red,
+    Green = 10,
+    Blue
+}
+
+func main() -> int {
+    var Point p = {1, 2};
+    var Point q = p;
+    q.y = 5;
+    print_int(p.x + q.y);
+    return 0;
+}
+```
+
+Structs are passed and returned by value. Enum variant values must fit in a 32-bit signed integer.
+
+---
+
 ## Float
 
 ```rmox
@@ -284,6 +286,46 @@ if (a < b) {
 ```
 
 Use `print_float` for output. Integer operands promote to float when mixed.
+Comparisons involving NaN are ordered only when both values are ordered (IEEE-style).
+
+---
+
+## defer
+
+```rmox
+{
+    defer print("after\n");
+    print("before\n");
+}
+```
+
+Defers run when the enclosing block exits (including via `return`), in reverse order.
+
+---
+
+## Generators and async
+
+```rmox
+gen func int seq() {
+    yield 1;
+    yield 2;
+    return 0;
+}
+
+func int work(int n) {
+    return n * 2;
+}
+
+func main() -> int {
+    print_int(seq());
+    var int t = spawn work(21);
+    print_int(await t);
+    return 0;
+}
+```
+
+`spawn` starts a child task (fork). `await` waits for the handle and returns the result.
+This is a simple task table, not a full async runtime or scheduler.
 
 ---
 
@@ -300,6 +342,7 @@ Use `print_float` for output. Integer operands promote to float when mixed.
 | `sizeof` | size in bytes |
 | `strbuf` | temporary mutable string buffer |
 | `assert` | abort if condition is false |
+| `zero` | integer 0 / readable null stand-in |
 
 ---
 
@@ -313,7 +356,7 @@ export func int helper(int x) {
 }
 ```
 
-Imported helpers stay available even when not marked `export`.  
+Imported helpers stay available even when not marked `export`.
 Circular imports are not supported.
 
 ---
@@ -324,6 +367,8 @@ Circular imports are not supported.
 #override MAX 100
 #override DOUBLE(x) ((x) * 2)
 ```
+
+Function-like overrides take exactly one parameter.
 
 ---
 
@@ -343,15 +388,17 @@ NASM syntax. Register clobbers are not fully analyzed by the compiler.
 
 The compiler prints a code `rN`, a message, and a caret under the source.
 
-- `r2` — undefined name
-- `r3` — type / arity mismatch
-- `r5` — moral error (for example `NULL`)
-- `r6` — tier / unsafe rule
-- `r7` — unused variable (warning)
+- `r2` - undefined name
+- `r3` - type / arity mismatch
+- `r5` - moral error (for example `NULL`)
+- `r6` - tier / unsafe rule
+- `r7` - unused variable (warning)
 
 Any form of `NULL` / `null` is rejected:
 
 > What kind of nonsense is that? It's not 1972 anymore
+
+Use `zero` instead.
 
 Division by zero and out-of-bounds array access abort at runtime.
 
@@ -370,6 +417,7 @@ func int fib(int n) {
 func main() -> int {
     var array int [5] xs = {1, 2, 3, 4, 5};
     var float pi = 3.14;
+    var ptr[array int [5]] p = &xs;
 
     for (var int v in xs) {
         print_int(v);
@@ -378,6 +426,8 @@ func main() -> int {
     print("\n");
 
     print_int(len(xs));
+    print(" ");
+    print_int(p[0]);
     print("\n");
 
     print_float(pi * 2.0);
@@ -396,8 +446,8 @@ func main() -> int {
 ## Reserved words
 
 ```
-async await bool break case char continue default
+any async await bool break case char continue default
 defer elif else enum export false float for func gen
-if import int return spawn string struct switch
-true var void while yield asm sizeof ptr array
+if import int return spawn string struct switch true
+var void voidptr while yield asm sizeof ptr array zero
 ```
