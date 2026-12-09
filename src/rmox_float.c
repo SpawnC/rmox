@@ -30,8 +30,8 @@ int float_pool_add_bits(uint32_t bits) {
         if (pool[i] == bits) return i;
     }
     if (pool_n >= RMOX_FLOAT_POOL_MAX) {
-        fprintf(stderr, "rmoxc: float constant pool overflow\n");
-        return 0;
+        fprintf(stderr, "rmoxc: float constant pool overflow (max %d)\n", RMOX_FLOAT_POOL_MAX);
+        return -1;
     }
     pool[pool_n] = bits;
     return pool_n++;
