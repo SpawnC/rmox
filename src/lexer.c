@@ -232,17 +232,24 @@ static Token number_literal(Compiler *c, int line, int col) {
     if (is_float) {
         memcpy(buf, c->start, (size_t)len); buf[len] = '\0';
         t = make_token(c, TOK_FLOAT_LIT, line, col);
-        t.as.float_val = strtod(buf, NULL);
+        errno = 0;
+        char *endp = NULL;
+        t.as.float_val = strtod(buf, &endp);
+        if (errno == ERANGE)
+            return error_token(c, line, col, "floating literal is out of range", NULL);
+        if (endp && endp != buf + len && *endp != '\0')
+            return error_token(c, line, col, "invalid floating literal", NULL);
     } else {
         const char *digits = c->start + (base == 10 ? 0 : 2);
         int dlen = len - (base == 10 ? 0 : 2);
         memcpy(buf, digits, (size_t)dlen); buf[dlen] = '\0';
         errno = 0;
         unsigned long long v = strtoull(buf, NULL, base);
-        if (errno == ERANGE || v > (unsigned long long)INT64_MAX)
+        /* allow 9223372036854775808 so unary minus can form INT64_MIN */
+        if (errno == ERANGE || v > (unsigned long long)INT64_MAX + 1ULL)
             return error_token(c, line, col, "integer literal is too large for 64-bit int", NULL);
         t = make_token(c, TOK_INT_LIT, line, col);
-        t.as.int_val = (int64_t)v;
+        t.as.int_val = (int64_t)v; /* bit-pattern OK for 2^63 */
     }
     return t;
 }
