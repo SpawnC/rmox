@@ -180,17 +180,29 @@ static char *read_file(const char *path) {
         fprintf(stderr, "error: cannot open source file '%s'\n", path);
         return NULL;
     }
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char *buf = xmalloc((size_t)size + 1);
-    if (fread(buf, 1, (size_t)size, f) != (size_t)size) {
+    if (fseek(f, 0, SEEK_END) != 0) {
         fclose(f);
+        fprintf(stderr, "error: cannot seek source file '%s'\n", path);
+        return NULL;
+    }
+    long size = ftell(f);
+    if (size < 0) {
+        fclose(f);
+        fprintf(stderr, "error: cannot tell size of '%s'\n", path);
+        return NULL;
+    }
+    if (fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f);
+        return NULL;
+    }
+    char *buf = xmalloc((size_t)size + 1);
+    size_t nread = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+    if (nread != (size_t)size) {
         free(buf);
         return NULL;
     }
     buf[size] = '\0';
-    fclose(f);
     return buf;
 }
 
@@ -287,7 +299,7 @@ static int run_cmd(const char *cmd, int verbose) {
 }
 
 
-#define MAX_IMPORTED 64
+#define MAX_IMPORTED 512
 static char *imported_files[MAX_IMPORTED];
 static int imported_count = 0;
 
@@ -300,7 +312,11 @@ static int already_imported(const char *path) {
 }
 
 static void mark_imported(const char *path) {
-    if (imported_count >= MAX_IMPORTED || !path) return;
+    if (!path) return;
+    if (imported_count >= MAX_IMPORTED) {
+        fprintf(stderr, "rmoxc: warning: import tracking limit (%d) reached\n", MAX_IMPORTED);
+        return;
+    }
     imported_files[imported_count++] = strndup_own(path, strlen(path));
 }
 
@@ -380,9 +396,9 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
 
 
     /* Snapshot import nodes first — prepend_decl shifts indices. */
-    AstNode *import_nodes[256];
+    AstNode *import_nodes[512];
     int n_imports = 0;
-    for (int i = 0; i < program->as.block.stmt_count && n_imports < 256; i++) {
+    for (int i = 0; i < program->as.block.stmt_count && n_imports < 512; i++) {
         AstNode *d = program->as.block.stmts[i];
         if (d && d->kind == AST_IMPORT)
             import_nodes[n_imports++] = d;
