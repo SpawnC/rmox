@@ -91,6 +91,15 @@ static int type_assignable(Type *dst, Type *src) {
         // any / voidptr accepts any pointer; any pointer accepts voidptr with care
     if (is_voidptr_type(dst) && src->kind == TYPE_PTR) return 1;
     if (is_voidptr_type(src) && dst->kind == TYPE_PTR) return 1;
+    /* ptr[array T [N]] <-> ptr[T] (array pointer decays for assignment either way) */
+    if (dst->kind == TYPE_PTR && src->kind == TYPE_PTR && dst->base && src->base) {
+        if (dst->base->kind == TYPE_ARRAY && dst->base->base &&
+            type_equal(dst->base->base, src->base))
+            return 1;
+        if (src->base->kind == TYPE_ARRAY && src->base->base &&
+            type_equal(src->base->base, dst->base))
+            return 1;
+    }
         // null/voidptr can initialize int (as 0)
     if (is_voidptr_type(src) && (dst->kind == TYPE_INT || dst->kind == TYPE_BOOL || dst->kind == TYPE_CHAR))
         return 1;
@@ -99,7 +108,9 @@ static int type_assignable(Type *dst, Type *src) {
 }
 
 const char *type_name(Type *t) {
-    static char buf[512];
+    static char bufs[4][512];
+    static int bi = 0;
+    char *buf = bufs[bi++ & 3];
     if (!t) return "<null>";
     switch (t->kind) {
         case TYPE_VOID:   return "void";
@@ -251,9 +262,27 @@ static int body_has_return(AstNode *n) {
     if (n->kind == AST_BLOCK) {
         for (int i = 0; i < n->as.block.stmt_count; i++)
             if (body_has_return(n->as.block.stmts[i])) return 1;
+        return 0;
     }
     if (n->kind == AST_IF) {
-        if (body_has_return(n->as.if_stmt.then_body) && body_has_return(n->as.if_stmt.else_body))
+        /* need both branches to return */
+        if (n->as.if_stmt.else_body)
+            return body_has_return(n->as.if_stmt.then_body) &&
+                   body_has_return(n->as.if_stmt.else_body);
+        return 0;
+    }
+    if (n->kind == AST_WHILE)
+        return body_has_return(n->as.while_stmt.body);
+    if (n->kind == AST_FOR)
+        return body_has_return(n->as.for_stmt.body);
+    if (n->kind == AST_FOR_IN)
+        return body_has_return(n->as.for_in.body);
+    if (n->kind == AST_SWITCH) {
+        if (n->as.switch_stmt.cases) {
+            for (int i = 0; i < n->as.switch_stmt.case_count; i++)
+                if (body_has_return(n->as.switch_stmt.cases[i])) return 1;
+        }
+        if (n->as.switch_stmt.default_body && body_has_return(n->as.switch_stmt.default_body))
             return 1;
     }
     return 0;
@@ -398,11 +427,11 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                                        node->as.binary.left);
             if (node->as.binary.op == TOK_AMP) {
                 Type *p = type_new(TYPE_PTR);
-                                // &func -> ptr[func signature]
+                /* &func -> ptr[func(...)]; &array -> ptr[array T [N]] (no decay) */
                 if (t && t->kind == TYPE_FUNC)
                     p->base = t;
-                else if (t && t->kind == TYPE_ARRAY && t->base)
-                    p->base = t->base;  // &array decays to ptr to element
+                else if (t && t->kind == TYPE_ARRAY)
+                    p->base = t;
                 else
                     p->base = t;
                 node->type = p;
@@ -527,9 +556,13 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             Type *ot = analyze_expr(c, node->as.access.object);
             if (node->as.access.index)
                 analyze_expr(c, node->as.access.index);
-            if (ot && ot->kind == TYPE_PTR && ot->base)
-                node->type = ot->base;
-            else if (ot && ot->kind == TYPE_ARRAY && ot->base)
+            if (ot && ot->kind == TYPE_PTR && ot->base) {
+                /* ptr[array T [N]][i] → T;  ptr[T][i] → T */
+                if (ot->base->kind == TYPE_ARRAY && ot->base->base)
+                    node->type = ot->base->base;
+                else
+                    node->type = ot->base;
+            } else if (ot && ot->kind == TYPE_ARRAY && ot->base)
                 node->type = ot->base;
             else
                 node->type = type_new(TYPE_INT);
