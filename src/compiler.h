@@ -11,8 +11,8 @@
 #include <stdarg.h>
 
 #define RMOX_VERSION_MAJOR 1
-#define RMOX_VERSION_MINOR 8
-#define RMOX_VERSION_STRING "1.8"
+#define RMOX_VERSION_MINOR 9
+#define RMOX_VERSION_STRING "1.9"
 
 
 typedef enum {
