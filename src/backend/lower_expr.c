@@ -583,6 +583,10 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 else if (ot && ot->kind == TYPE_PTR && ot->base &&
                          (ot->base->kind == TYPE_CHAR || ot->base->kind == TYPE_STRING))
                     scale = 1;
+                else if (ot && ot->kind == TYPE_PTR && ot->base &&
+                         ot->base->kind == TYPE_ARRAY && ot->base->base &&
+                         ot->base->base->kind == TYPE_CHAR)
+                    scale = 1;
                 else if (ot && ot->kind == TYPE_ARRAY && ot->base &&
                          ot->base->kind == TYPE_CHAR)
                     scale = 1;
@@ -1174,7 +1178,6 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 /* call returning struct → expand fields into args */
                 if (arg && arg->kind == AST_CALL && at && at->kind == TYPE_STRUCT && at->name) {
                     int ti = type_layout_find(at->name);
-                    int nf = ti >= 0 ? tl_nfields[ti] : 2;
                     const char *cn = (arg->as.call.callee && arg->as.call.callee->kind == AST_IDENT)
                         ? arg->as.call.callee->as.name : NULL;
                     int nca = arg->as.call.arg_count;
@@ -1280,11 +1283,11 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             return dst;
         }
         case AST_SPAWN: {
-
+            /* real async: fork child, parent gets handle, await waits via wait4 */
             func_emit(f, IR_COMMENT, -1, -1, -1, 0, "spawn");
             AstNode *e = node->as.ret_expr;
             int handle = new_vreg(f);
-            if (e && e->kind == AST_CALL) {
+            if (e) {
                 int slot = new_vreg(f);
                 func_emit(f, IR_CALL, slot, -1, -1, 0, "__rmox_task_reserve");
                 int pid = new_vreg(f);
@@ -1292,12 +1295,13 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 int is_child = new_label();
                 int done = new_label();
                 func_emit(f, IR_JZ, -1, pid, -1, is_child, NULL);
-
+                /* parent */
                 func_emit(f, IR_ARG, -1, slot, -1, 0, NULL);
                 func_emit(f, IR_ARG, -1, pid, -1, 1, NULL);
                 func_emit(f, IR_CALL, -1, -1, -1, 2, "__rmox_task_set_pid");
                 func_emit(f, IR_COPY, handle, slot, -1, 0, NULL);
                 func_emit(f, IR_JMP, -1, -1, -1, done, NULL);
+                /* child: evaluate expression, store result, exit */
                 func_emit(f, IR_LABEL, -1, -1, -1, is_child, NULL);
                 int rv = lower_expr(c, m, f, e);
                 func_emit(f, IR_ARG, -1, slot, -1, 0, NULL);
@@ -1309,10 +1313,6 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     func_emit(f, IR_CALL, z, -1, -1, 0, "__rmox_exit");
                 }
                 func_emit(f, IR_LABEL, -1, -1, -1, done, NULL);
-            } else if (e) {
-                int rv = lower_expr(c, m, f, e);
-                func_emit(f, IR_ARG, -1, rv, -1, 0, NULL);
-                func_emit(f, IR_CALL, handle, -1, -1, 1, "__rmox_task_done");
             } else {
                 func_emit(f, IR_IMM, handle, -1, -1, 0, NULL);
             }
@@ -1369,10 +1369,10 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                             }
                             return field_lookup(tgt->as.name, tl_fields[ti][0]);
                         }
-                        /* call result already lowered to val — only first field; try sret */
+                        // call result already lowered to val — only first field; try sret 
                         if (rhs && rhs->kind == AST_CALL) {
-                            /* val is first field from earlier lower_expr - re-lower properly */
-                            /* undo: re-process like var decl from call */
+                            // val is first field from earlier lower_expr - re-lower properly 
+                            // undo: re-process like var decl from call 
                         }
                     }
                 }
@@ -1527,7 +1527,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         }
                     }
                     int idxv = lower_expr(c, m, f, tgt->as.access.index);
-                                        // STORE with name=alen string, imm=base → bounds in emit
+                                        // STORE with name=alen string, imm=base -> bounds in emit
                     char alen_buf[32];
                     snprintf(alen_buf, sizeof alen_buf, "%d", alen);
                     func_emit(f, IR_STORE, -1, idxv, val, base, strndup_own(alen_buf, strlen(alen_buf)));
