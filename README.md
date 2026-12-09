@@ -10,11 +10,11 @@ is a statically typed systems language for Linux x86-64
 
 The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
-Current release: **1.8**
+Current release: **1.9**
 
 ## Features
 
-- Static types (no C-style `NULL`)
+- Static types (no C-style `NULL`; future null is `zero`)
 - Native x86-64 code generation (System V AMD64)
 - Functions, recursion, structs, enums
 - Typed pointers `ptr[T]` and fixed arrays `array T [N]`
@@ -35,9 +35,9 @@ Current release: **1.8**
 
 | Version | Planned |
 |---------|---------|
-| **1.9** | array pointers, real async |
-| **2.0** | small GC, managed strings, modules 2.0, IR split / codegen overhaul |
+| **2.0** | small GC, managed strings, modules 2.0, codegen overhaul |
 | **2.1** | `rmh` package manager / helper |
+| **2.2** | further stdlib + package ecosystem |
 
 ## Requirements
 
