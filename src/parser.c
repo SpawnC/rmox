@@ -146,8 +146,40 @@ static AstNode *ast_subst(AstNode *node, const char *param, AstNode *arg) {
             n->as.assign.target = ast_subst(node->as.assign.target, param, arg);
             n->as.assign.value = ast_subst(node->as.assign.value, param, arg);
             break;
+        case AST_MEMBER:
+        case AST_INDEX:
+        case AST_DEREF:
+            n->as.access.object = ast_subst(node->as.access.object, param, arg);
+            n->as.access.member = node->as.access.member;
+            n->as.access.index = ast_subst(node->as.access.index, param, arg);
+            break;
+        case AST_RETURN:
+            n->as.ret_expr = ast_subst(node->as.ret_expr, param, arg);
+            break;
+        case AST_IF:
+            n->as.if_stmt.cond = ast_subst(node->as.if_stmt.cond, param, arg);
+            n->as.if_stmt.then_body = ast_subst(node->as.if_stmt.then_body, param, arg);
+            n->as.if_stmt.else_body = ast_subst(node->as.if_stmt.else_body, param, arg);
+            break;
+        case AST_WHILE:
+            n->as.while_stmt.cond = ast_subst(node->as.while_stmt.cond, param, arg);
+            n->as.while_stmt.body = ast_subst(node->as.while_stmt.body, param, arg);
+            break;
+        case AST_BLOCK:
+            n->as.block.stmt_count = node->as.block.stmt_count;
+            if (node->as.block.stmt_count > 0) {
+                n->as.block.stmts = xmalloc(sizeof(AstNode*) * (size_t)node->as.block.stmt_count);
+                for (int i = 0; i < node->as.block.stmt_count; i++)
+                    n->as.block.stmts[i] = ast_subst(node->as.block.stmts[i], param, arg);
+            }
+            break;
+        case AST_VAR_DECL:
+            n->as.var_decl.name = node->as.var_decl.name;
+            n->as.var_decl.decl_type = node->as.var_decl.decl_type;
+            n->as.var_decl.is_const = node->as.var_decl.is_const;
+            n->as.var_decl.init = ast_subst(node->as.var_decl.init, param, arg);
+            break;
         default:
-
             *n = *node;
             break;
     }
@@ -482,6 +514,9 @@ static AstNode *parse_postfix(Compiler *c) {
                 const char *param = NULL;
                 AstNode *body = NULL;
                 if (fmacro_find(expr->as.name, &param, &body) && body) {
+                    if (count != 1)
+                        error_at(c, &c->current_token,
+                                 "function-like macro expects exactly 1 argument");
                     expr = ast_subst(body, param, args[0]);
                     continue;
                 }
@@ -584,18 +619,20 @@ static AstNode *parse_unary(Compiler *c) {
 static AstNode *parse_binary(Compiler *c, int min_prec);
 
 static int get_precedence(TokenType op) {
+    /* C-like: higher number = tighter binding */
     switch (op) {
-        case TOK_OR:                    return 1;
-        case TOK_AND:                   return 2;
-        case TOK_EQEQ: case TOK_NEQ:    return 3;
+        case TOK_OR:                      return 1;  /* || */
+        case TOK_AND:                     return 2;  /* && */
+        case TOK_PIPE:                    return 3;  /* | */
+        case TOK_CARET: case TOK_CARET_BIT: return 4; /* ^ */
+        case TOK_AMP:                     return 5;  /* & */
+        case TOK_EQEQ: case TOK_NEQ:      return 6;
         case TOK_LT: case TOK_GT:
-        case TOK_LTE: case TOK_GTE:     return 4;
-        case TOK_PLUS: case TOK_MINUS:  return 5;
+        case TOK_LTE: case TOK_GTE:       return 7;
+        case TOK_LSHIFT: case TOK_RSHIFT: return 8;
+        case TOK_PLUS: case TOK_MINUS:    return 9;
         case TOK_STAR: case TOK_SLASH:
-        case TOK_PERCENT:               return 6;
-        case TOK_LSHIFT: case TOK_RSHIFT: return 7;
-        case TOK_AMP: case TOK_PIPE:
-        case TOK_CARET:                 return 8;
+        case TOK_PERCENT:                 return 10;
         default: return 0;
     }
 }
@@ -761,16 +798,35 @@ static AstNode *parse_for(Compiler *c) {
 
     AstNode *n = node_new(AST_FOR, line, col);
 
-    if (var_name) {
-
+    if (var_name && var_type) {
+        /* typed for (int i = 0; ...) or for (T i in ...) already handled */
         AstNode *init = node_new(AST_VAR_DECL, line, col);
         init->as.var_decl.name = var_name;
-        init->as.var_decl.decl_type = var_type ? var_type : type_new(TYPE_INT);
+        init->as.var_decl.decl_type = var_type;
         init->as.var_decl.is_const = false;
         if (match(c, TOK_EQ)) {
             init->as.var_decl.init = parse_expression(c);
         }
         n->as.for_stmt.init = init;
+        consume(c, TOK_SEMI, "expected ';' after for init");
+    } else if (var_name && !var_type) {
+        /* for (i = 0; ...) — assignment, not a new declaration */
+        /* rebuild expression starting from the ident we already consumed */
+        AstNode *id = node_new(AST_IDENT, line, col);
+        id->as.name = var_name;
+        if (match(c, TOK_EQ) || match(c, TOK_PLUS_EQ) || match(c, TOK_MINUS_EQ) ||
+            match(c, TOK_STAR_EQ) || match(c, TOK_SLASH_EQ) || match(c, TOK_PERCENT_EQ) ||
+            match(c, TOK_AMP_EQ) || match(c, TOK_PIPE_EQ) || match(c, TOK_CARET_EQ) ||
+            match(c, TOK_LSHIFT_EQ) || match(c, TOK_RSHIFT_EQ)) {
+            TokenType op = previous(c).type;
+            AstNode *asg = node_new(AST_ASSIGN, line, col);
+            asg->as.assign.target = id;
+            asg->as.assign.op = op;
+            asg->as.assign.value = parse_expression(c);
+            n->as.for_stmt.init = asg;
+        } else {
+            n->as.for_stmt.init = id;
+        }
         consume(c, TOK_SEMI, "expected ';' after for init");
     } else {
                 // for (i = 0; ...) — expression/assignment, not a new declaration
@@ -842,6 +898,10 @@ static AstNode *parse_switch(Compiler *c) {
                 n->as.switch_stmt.cases[n->as.switch_stmt.case_count++] = cs;
             }
         } else if (match(c, TOK_DEFAULT)) {
+            if (n->as.switch_stmt.default_body) {
+                Token tok = previous(c);
+                error_at(c, &tok, "multiple default labels in switch");
+            }
             consume(c, TOK_COLON, "expected ':' after default");
             AstNode *blk = node_new(AST_BLOCK, previous(c).line, previous(c).col);
             blk->as.block.stmts = NULL;
@@ -1128,10 +1188,7 @@ static AstNode *parse_declaration(Compiler *c) {
                 return node_new(AST_MACRO_OVERRIDE, previous(c).line, previous(c).col);
             }
             advance(c);
-            char tmp[128];
-            int nlen = name.length < 127 ? name.length : 127;
-            memcpy(tmp, name.start, (size_t)nlen);
-            tmp[nlen] = '\0';
+            char *tmp = strndup_own(name.start, (size_t)name.length);
 
 
             if (match(c, TOK_LPAREN)) {
@@ -1143,10 +1200,7 @@ static AstNode *parse_declaration(Compiler *c) {
                 advance(c);
                 consume(c, TOK_RPAREN, "expected ')' after macro parameter");
                 AstNode *body = parse_expression(c);
-                char ptmp[64];
-                int plen = param.length < 63 ? param.length : 63;
-                memcpy(ptmp, param.start, (size_t)plen);
-                ptmp[plen] = '\0';
+                char *ptmp = strndup_own(param.start, (size_t)param.length);
                 fmacro_define(tmp, ptmp, body);
                 match(c, TOK_SEMI);
                 AstNode *m = node_new(AST_MACRO_OVERRIDE, name.line, name.col);
@@ -1325,7 +1379,7 @@ static AstNode *parse_declaration(Compiler *c) {
         n->as.enum_decl.variant_count = 0;
 
         consume(c, TOK_LBRACE, "expected '{' after enum name");
-        int32_t next_val = 0;
+        int64_t next_val = 0;
         while (!check(c, TOK_RBRACE) && !is_at_end(c)) {
             Token vn = c->current_token;
             if (!check(c, TOK_IDENT)) {
@@ -1334,17 +1388,24 @@ static AstNode *parse_declaration(Compiler *c) {
                 continue;
             }
             consume(c, TOK_IDENT, "expected enum variant name");
-            int32_t val = next_val++;
+            int64_t val = next_val;
+            if (next_val < INT64_MAX) next_val++;
             if (match(c, TOK_EQ)) {
                 int sign = 1;
                 if (match(c, TOK_MINUS)) sign = -1;
                 if (check(c, TOK_INT_LIT)) {
-                    val = sign * (int32_t)c->current_token.as.int_val;
-                    next_val = val + 1;
+                    int64_t lit = c->current_token.as.int_val;
+                    if (sign < 0) {
+                        if (lit == INT64_MIN) {
+                            error_at(c, &c->current_token, "enum value out of range");
+                            val = 0;
+                        } else val = -lit;
+                    } else val = lit;
+                    if (val < INT64_MAX) next_val = val + 1;
+                    else next_val = INT64_MAX;
                     advance(c);
                 } else {
                     error_at(c, &c->current_token, "expected integer after '=' in enum variant");
-
                     while (!check(c, TOK_COMMA) && !check(c, TOK_RBRACE) && !is_at_end(c))
                         advance(c);
                 }
@@ -1353,7 +1414,9 @@ static AstNode *parse_declaration(Compiler *c) {
                 sizeof(EnumVariant) * (n->as.enum_decl.variant_count + 1));
             EnumVariant *v = &n->as.enum_decl.variants[n->as.enum_decl.variant_count++];
             v->name = strndup_own(vn.start, (size_t)vn.length);
-            v->value = val;
+            v->value = (int32_t)val; /* enum values stay in int32 range for ABI */
+            if (val < (int64_t)INT32_MIN || val > (int64_t)INT32_MAX)
+                error_at(c, &vn, "enum variant value does not fit in 32-bit int");
             match(c, TOK_COMMA);
         }
         consume(c, TOK_RBRACE, "expected '}' after enum variants");
