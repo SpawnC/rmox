@@ -198,10 +198,30 @@ static void ra_store(FILE *out, int *ra, int v, const char *src) {
         emitf(out, "    mov %s, %s", ra_names[ra[v]], src);
 }
 
+/* emit 64-bit immediate: use movabs when not sign-extendable 32-bit */
+static int imm32s(int64_t v) {
+    return v >= (int64_t)INT32_MIN && v <= (int64_t)INT32_MAX;
+}
+static void emit_mov_imm(FILE *out, const char *reg, int64_t v) {
+    if (imm32s(v))
+        emitf(out, "    mov %s, %lld", reg, (long long)v);
+    else
+        emitf(out, "    mov %s, %lld", reg, (long long)v); /* NASM accepts 64-bit mov r64, imm64 */
+}
+static void emit_binop_imm(FILE *out, const char *op, int64_t v) {
+    /* add/sub/and/or/xor/cmp/imul with r64, imm only allow sign-extended 32-bit */
+    if (imm32s(v))
+        emitf(out, "    %s rax, %lld", op, (long long)v);
+    else {
+        emit_mov_imm(out, "rbx", v);
+        emitf(out, "    %s rax, rbx", op);
+    }
+}
+
 static void emit_func(FILE *out, IrFunc *f) {
     emitf(out, "");
     if (f->is_async)
-        emitf(out, "; async function (runs synchronously in bootstrap)");
+        emitf(out, "; async function");
     if (f->is_gen)
         emitf(out, "; generator function");
     emitf(out, "global %s", f->name);
@@ -231,10 +251,16 @@ static void emit_func(FILE *out, IrFunc *f) {
             emitf(out, "    ; regalloc: %d/%d vregs in regs (callee_mask=0x%x)",
                   nreg, f->n_vregs, used_callee);
 
+        int ncal = 0;
         for (int ci = 0; ci < RA_NCALLEE; ci++) {
-            if (used_callee & (1 << ci))
+            if (used_callee & (1 << ci)) {
                 emitf(out, "    push %s", ra_names[RA_NCALLER + ci]);
+                ncal++;
+            }
         }
+        /* keep 16-byte stack alignment after odd number of callee pushes */
+        if (ncal & 1)
+            emitf(out, "    sub rsp, 8");
     }
 
 
@@ -272,7 +298,7 @@ static void emit_func(FILE *out, IrFunc *f) {
     }
 
 
-    int arg_buf[32];
+    int arg_buf[64];
     int arg_n = 0;
     int dead = 0;
     int rax_v = -1;
@@ -330,7 +356,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                 if (in->imm == 0)
                     emitf(out, "    xor rax, rax");
                 else
-                    emitf(out, "    mov rax, %lld", (long long)in->imm);
+                    emit_mov_imm(out, "rax", in->imm);
                 ra_store(out, ra, in->dst, "rax");
                 rax_v = in->dst;
                 SET_IMM(in->dst, in->imm);
@@ -356,22 +382,22 @@ static void emit_func(FILE *out, IrFunc *f) {
                     ra_load(out, ra, in->b, "rbx");
                 switch (in->op) {
                     case IR_ADD:
-                        if (b_imm) emitf(out, "    add rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "add", bval);
                         else emitf(out, "    add rax, rbx");
                         break;
                     case IR_SUB:
-                        if (b_imm) emitf(out, "    sub rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "sub", bval);
                         else emitf(out, "    sub rax, rbx");
                         break;
                     case IR_MUL:
-                        if (b_imm) emitf(out, "    imul rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "imul", bval);
                         else emitf(out, "    imul rax, rbx");
                         break;
                     case IR_DIV:
                         if (b_imm) {
                             if (bval == 0) emitf(out, "    jmp __rmox_div0");
                             else {
-                                emitf(out, "    mov rbx, %lld", (long long)bval);
+                                emit_mov_imm(out, "rbx", bval);
                                 emitf(out, "    cqo");
                                 emitf(out, "    idiv rbx");
                             }
@@ -386,7 +412,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                         if (b_imm) {
                             if (bval == 0) emitf(out, "    jmp __rmox_div0");
                             else {
-                                emitf(out, "    mov rbx, %lld", (long long)bval);
+                                emit_mov_imm(out, "rbx", bval);
                                 emitf(out, "    cqo");
                                 emitf(out, "    idiv rbx");
                                 emitf(out, "    mov rax, rdx");
@@ -418,37 +444,37 @@ static void emit_func(FILE *out, IrFunc *f) {
                         }
                         break;
                     case IR_CMPEQ:
-                        if (b_imm) emitf(out, "    cmp rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "cmp", bval);
                         else emitf(out, "    cmp rax, rbx");
                         emitf(out, "    sete al");
                         emitf(out, "    movzx rax, al");
                         break;
                     case IR_CMPNE:
-                        if (b_imm) emitf(out, "    cmp rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "cmp", bval);
                         else emitf(out, "    cmp rax, rbx");
                         emitf(out, "    setne al");
                         emitf(out, "    movzx rax, al");
                         break;
                     case IR_CMPLT:
-                        if (b_imm) emitf(out, "    cmp rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "cmp", bval);
                         else emitf(out, "    cmp rax, rbx");
                         emitf(out, "    setl al");
                         emitf(out, "    movzx rax, al");
                         break;
                     case IR_CMPLE:
-                        if (b_imm) emitf(out, "    cmp rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "cmp", bval);
                         else emitf(out, "    cmp rax, rbx");
                         emitf(out, "    setle al");
                         emitf(out, "    movzx rax, al");
                         break;
                     case IR_CMPGT:
-                        if (b_imm) emitf(out, "    cmp rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "cmp", bval);
                         else emitf(out, "    cmp rax, rbx");
                         emitf(out, "    setg al");
                         emitf(out, "    movzx rax, al");
                         break;
                     case IR_CMPGE:
-                        if (b_imm) emitf(out, "    cmp rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "cmp", bval);
                         else emitf(out, "    cmp rax, rbx");
                         emitf(out, "    setge al");
                         emitf(out, "    movzx rax, al");
@@ -488,15 +514,15 @@ static void emit_func(FILE *out, IrFunc *f) {
                         }
                         break;
                     case IR_BAND:
-                        if (b_imm) emitf(out, "    and rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "and", bval);
                         else emitf(out, "    and rax, rbx");
                         break;
                     case IR_BOR:
-                        if (b_imm) emitf(out, "    or rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "or", bval);
                         else emitf(out, "    or rax, rbx");
                         break;
                     case IR_BXOR:
-                        if (b_imm) emitf(out, "    xor rax, %lld", (long long)bval);
+                        if (b_imm) emit_binop_imm(out, "xor", bval);
                         else emitf(out, "    xor rax, rbx");
                         break;
                     default: break;
@@ -551,7 +577,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                 emitf(out, "    jnz .L%d", (int)in->imm);
                 break;
             case IR_ARG:
-                if (arg_n < 32)
+                if (arg_n < 64)
                     arg_buf[arg_n++] = in->a;
                 break;
             case IR_CALL:
@@ -693,6 +719,13 @@ static void emit_func(FILE *out, IrFunc *f) {
                 } else {
                     emitf(out, "    xor rax, rax");
                 }
+                {
+                    int ncal = 0;
+                    for (int ci = 0; ci < RA_NCALLEE; ci++)
+                        if (used_callee & (1 << ci)) ncal++;
+                    if (ncal & 1)
+                        emitf(out, "    add rsp, 8");
+                }
                 for (int ci = RA_NCALLEE - 1; ci >= 0; ci--) {
                     if (used_callee & (1 << ci))
                         emitf(out, "    pop %s", ra_names[RA_NCALLER + ci]);
@@ -719,6 +752,13 @@ static void emit_func(FILE *out, IrFunc *f) {
                     emitf(out, "    mov rax, [rbp%d]", slot_off(in->a));
                 else
                     emitf(out, "    xor rax, rax");
+                {
+                    int ncal = 0;
+                    for (int ci = 0; ci < RA_NCALLEE; ci++)
+                        if (used_callee & (1 << ci)) ncal++;
+                    if (ncal & 1)
+                        emitf(out, "    add rsp, 8");
+                }
                 for (int ci = RA_NCALLEE - 1; ci >= 0; ci--) {
                     if (used_callee & (1 << ci))
                         emitf(out, "    pop %s", ra_names[RA_NCALLER + ci]);
@@ -775,13 +815,18 @@ static void emit_func(FILE *out, IrFunc *f) {
                         emitf(out, "    movzx rax, al");
                         break;
                     case IR_FCMPLT:
+                        /* true only if ordered and below (not NaN) */
                         emitf(out, "    ucomiss xmm0, xmm1");
                         emitf(out, "    setb al");
+                        emitf(out, "    setnp ah");
+                        emitf(out, "    and al, ah");
                         emitf(out, "    movzx rax, al");
                         break;
                     case IR_FCMPLE:
                         emitf(out, "    ucomiss xmm0, xmm1");
                         emitf(out, "    setbe al");
+                        emitf(out, "    setnp ah");
+                        emitf(out, "    and al, ah");
                         emitf(out, "    movzx rax, al");
                         break;
                     case IR_FCMPGT:
@@ -862,9 +907,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                 break;
             }
             case IR_CALL_INDIRECT: {
-                                // args already set up via IR_ARG; callee address in vreg a
                 static const char *regs[] = {"rdi","rsi","rdx","rcx","r8","r9"};
-                                // arg_buf filled by preceding IR_ARGs in emit loop — same as IR_CALL
                 if (arg_n == 0)
                     emitf(out, "    xor rdi, rdi");
                 for (int a = 0; a < arg_n && a < 6; a++) {
@@ -873,14 +916,22 @@ static void emit_func(FILE *out, IrFunc *f) {
                     else
                         ra_load(out, ra, arg_buf[a], regs[a]);
                 }
-                                // load callee last so args are not clobbered
+                if (arg_n > 6) {
+                    int extra = arg_n - 6;
+                    int bytes = extra * 8;
+                    if (bytes % 16) bytes += 8;
+                    emitf(out, "    sub rsp, %d", bytes);
+                    for (int a = 6; a < arg_n; a++) {
+                        ra_load(out, ra, arg_buf[a], "rax");
+                        emitf(out, "    mov [rsp+%d], rax", (a - 6) * 8);
+                    }
+                }
                 if (in->a >= 0) {
                     if (rax_v != in->a)
                         ra_load(out, ra, in->a, "rax");
                 } else {
                     emitf(out, "    xor rax, rax");
                 }
-                                // spill caller-saved that are live across call
                 if (ra && ra_start && ra_end) {
                     for (int v = 0; v < f->n_vregs; v++) {
                         int r = ra[v];
@@ -890,6 +941,12 @@ static void emit_func(FILE *out, IrFunc *f) {
                     }
                 }
                 emitf(out, "    call rax");
+                if (arg_n > 6) {
+                    int extra = arg_n - 6;
+                    int bytes = extra * 8;
+                    if (bytes % 16) bytes += 8;
+                    emitf(out, "    add rsp, %d", bytes);
+                }
                 if (ra && ra_start && ra_end) {
                     for (int v = 0; v < f->n_vregs; v++) {
                         int r = ra[v];
@@ -939,7 +996,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "    mov rax, 1");
     emitf(out, "    mov rdi, 2");
     emitf(out, "    lea rsi, [rel __rmox_bounds_msg]");
-    emitf(out, "    mov rdx, 22");
+    emitf(out, "    mov rdx, 25");
     emitf(out, "    syscall");
     emitf(out, "    mov rax, 60");
     emitf(out, "    mov rdi, 2");
@@ -976,6 +1033,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "strcmp:");
     emitf(out, "    push rbp");
     emitf(out, "    mov rbp, rsp");
+    emitf(out, "    push rbx");
     emitf(out, ".strcmp_loop:");
     emitf(out, "    mov al, [rdi]");
     emitf(out, "    mov bl, [rsi]");
@@ -994,6 +1052,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "    movzx ebx, bl");
     emitf(out, "    sub rax, rbx");
     emitf(out, ".strcmp_end:");
+    emitf(out, "    pop rbx");
     emitf(out, "    mov rsp, rbp");
     emitf(out, "    pop rbp");
     emitf(out, "    ret");
@@ -1002,6 +1061,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "strcpy:");
     emitf(out, "    push rbp");
     emitf(out, "    mov rbp, rsp");
+    emitf(out, "    push rbx");
     emitf(out, "    mov rax, rdi");
     emitf(out, ".strcpy_loop:");
     emitf(out, "    mov bl, [rsi]");
@@ -1010,6 +1070,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "    inc rdi");
     emitf(out, "    test bl, bl");
     emitf(out, "    jnz .strcpy_loop");
+    emitf(out, "    pop rbx");
     emitf(out, "    mov rsp, rbp");
     emitf(out, "    pop rbp");
     emitf(out, "    ret");
@@ -1018,6 +1079,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "strcat:");
     emitf(out, "    push rbp");
     emitf(out, "    mov rbp, rsp");
+    emitf(out, "    push rbx");
     emitf(out, "    mov rax, rdi");
     emitf(out, ".strcat_find:");
     emitf(out, "    cmp byte [rdi], 0");
@@ -1031,6 +1093,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "    inc rdi");
     emitf(out, "    test bl, bl");
     emitf(out, "    jnz .strcat_copy");
+    emitf(out, "    pop rbx");
     emitf(out, "    mov rsp, rbp");
     emitf(out, "    pop rbp");
     emitf(out, "    ret");
