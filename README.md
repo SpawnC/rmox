@@ -6,7 +6,7 @@
   <img src="assets/logo.svg" alt="rMox" width="720">
 </p>
 
-is a statically typed systems language for Linux x86-64
+is a statically typed systems language for Linux x86-64.
 
 The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
@@ -14,30 +14,35 @@ Current release: **1.9**
 
 ## Features
 
-- Static types (no C-style `NULL`; future null is `zero`)
+- Static types; C-style `NULL` / `null` is rejected (moral error)
+- Readable zero: keyword `zero` (int 0; usable where a null pointer is needed)
 - Native x86-64 code generation (System V AMD64)
 - Functions, recursion, structs, enums
-- Typed pointers `ptr[T]` and fixed arrays `array T [N]`
-- `if` / `elif` / `else`, `while`, C-style `for`, `for … in`
+- Typed pointers `ptr[T]`, fixed arrays `array T [N]`
+- Array pointers `ptr[array T [N]]` (`&a`, `p[i]`)
+- Human-readable untyped pointers `any` / `voidptr`
+- Typed function pointers `ptr[func(T...) -> R]`
+- `if` / `elif` / `else`, `while`, C-style `for`, `for ... in`
 - `switch` with multi-case arms
-- `defer`, generators (`yield`), async (`spawn` / `await`)
+- `defer`, generators (`yield`)
+- Real async: `spawn` / `await` (fork + wait, simple task table)
 - Modules and imports
 - Inline NASM
-- Built-in stdlib (`print`, `print_int`, `len`, …)
+- Built-in stdlib (`print`, `print_int`, `print_float`, `len`, ...)
 - Constant folding and peephole opts
 - Shift operators `<<` `>>`
 - Compile-time `len` for fixed arrays
 - `float` type, IEEE754 arithmetic, `print_float`
-- Typed function pointers `ptr[func(T...) -> R]`
-- Human-readable untyped pointers `any` / `voidptr`
 
 ## In development
 
 | Version | Planned |
 |---------|---------|
-| **2.0** | small GC, managed strings, modules 2.0, codegen overhaul |
+| **2.0** | small GC, managed strings, modules 2.0, codegen overhaul (`-native` / `backend/cute/`) |
 | **2.1** | `rmh` package manager / helper |
 | **2.2** | further stdlib + package ecosystem |
+
+Default pipeline stays IR -> NASM -> `ld`. Optional direct machine-code path is planned for 2.0 behind a flag, not as a dependency of normal builds.
 
 ## Requirements
 
@@ -96,6 +101,8 @@ var int age = 18;
 var bool enabled = true;
 var char letter = 'A';
 var string message = "Hello";
+var float ratio = 3.14;
+var int z = zero;
 ```
 
 | Type | Meaning |
@@ -107,68 +114,22 @@ var string message = "Hello";
 | `void` | return type only |
 | `ptr[T]` | pointer to `T` |
 | `array T [N]` | fixed array of `N` elements |
+| `ptr[array T [N]]` | pointer to a fixed array |
 | `float` | IEEE754 single-precision float |
 | `any` / `voidptr` | untyped pointer (compatible with any `ptr[T]`) |
-| `ptr[func(...)->T]` | typed function pointer |
+| `ptr[func(...)->R]` | function pointer |
 
-Structs and enums are user-defined. C-style `NULL` / `null` is rejected with a moral error. A proper null pointer will arrive later as the keyword `zero`.
+Structs and enums are user-defined. C-style `NULL` / `null` is rejected with a moral error. Use `zero` instead of a null pointer or null integer.
 
 ### Operators
 
-```text
-+  -  *  /  %
-==  !=  <  >  <=  >=
-&&  ||  !
-&  |  ^  ~  <<  >>
-+=  -=  *=  /=  %=  <<=  >>=
-```
+Arithmetic `+ - * / %`, comparison, `&&` `||` `!`, bitwise `& | ^ ~ << >>`, compound assignment, `&` / `*` / `^` for addresses and deref.
 
-`&&` and `||` short-circuit. Division or remainder by zero traps at runtime.
+`&&` and `||` short-circuit and evaluate to `0` or `1`. Division or remainder by zero traps at runtime.
 
 ### Control flow
 
-```rmox
-if (x > 10) {
-    print("greater\n");
-} elif (x == 10) {
-    print("equal\n");
-} else {
-    print("less\n");
-}
-
-while (i < 5) {
-    print_int(i);
-    i = i + 1;
-}
-
-for (var int i = 0; i < 10; i = i + 1) {
-    print_int(i);
-}
-```
-
-**for-in** over a fixed array (elements) or an integer range `0 .. n-1`:
-
-```rmox
-var array int [4] a = {10, 20, 30, 40};
-for (var int x in a) {
-    print_int(x);
-}
-
-for (var int i in 3) {
-    print_int(i);   // 0 1 2
-}
-```
-
-```rmox
-switch (x) {
-    case 1:
-        print("one\n");
-    case 2, 3:
-        print("two or three\n");
-    default:
-        print("other\n");
-}
-```
+`if` / `elif` / `else`, `while`, C-style `for`, `for-in` over arrays or ranges, `switch` with multi-value `case` and one `default`.
 
 `break`, `continue`, and `return` work as usual.
 
@@ -180,30 +141,30 @@ func int add(int a, int b) {
 }
 
 func main() -> int {
-    print_int(add(2, 3));
-    return 0;
+    return add(2, 3);
 }
 ```
 
-Return type may be written before the name or with `->`.
-
-### Arrays and `len`
+### Arrays, len, array pointers
 
 ```rmox
-var array int [5] a = {10, 20, 30, 40, 50};
-print_int(a[0]);
-print_int(len(a));   // 5, folded at compile time
-```
+var array int [5] a = {1, 2, 3, 4, 5};
+print_int(len(a));
 
-Out-of-bounds access traps at runtime.
+var ptr[array int [5]] p = &a;
+print_int(p[0]);
+p[1] = 99;
+```
 
 ### Pointers
 
 ```rmox
-var int x = 42;
+var int x = 10;
 var ptr[int] p = &x;
 print_int(p^);
 p^ = 99;
+
+var any q = zero;
 ```
 
 ### Structs and enums
@@ -243,7 +204,7 @@ gen func int seq() {
     return 0;
 }
 
-async func int work(int n) {
+func int work(int n) {
     return n * 2;
 }
 
@@ -255,7 +216,7 @@ func main() -> int {
 }
 ```
 
-Up to 16 concurrent tasks (`fork` + `pipe`).
+`spawn` forks a child task; `await` waits for the result (simple task table, not a full scheduler).
 
 ### Modules
 
@@ -296,24 +257,24 @@ Runtime traps:
 - division / remainder by zero
 - array index out of bounds
 
-Compiler diagnostics use codes `r1`–`r9` plus a source caret. Example:
+Compiler diagnostics use codes `r1`-`r9` plus a source caret. Example:
 
 ```text
 file.rmx:4:5: error (r3): type mismatch in assignment: cannot assign 'string' to 'int'
 ```
 
-`NULL` / `null` is rejected with a moral error. The planned readable null is the keyword `zero`.
+`NULL` / `null` is rejected with a moral error. Prefer the keyword `zero`.
 
 ## Compiler architecture
 
-1. Lexical analysis  
-2. Parsing  
-3. Import processing  
-4. Checking  
-5. Semantic analysis  
-6. IR  
-7. NASM emission  
-8. `nasm -f elf64`  
+1. Lexical analysis
+2. Parsing
+3. Import processing
+4. Checking
+5. Semantic analysis
+6. IR
+7. NASM emission
+8. `nasm -f elf64`
 9. `ld`
 
 <p align="center">
@@ -323,16 +284,17 @@ file.rmx:4:5: error (r3): type mismatch in assignment: cannot assign 'string' to
 ## Limitations
 
 - Linux x86-64 only
-- No garbage collector (planned later)
+- No garbage collector (planned in 2.0)
 - No ownership / borrow checker
 - No circular imports
 - Async is a simple task model, not a full scheduler
+- Default backend still uses NASM (direct machine codegen is planned for 2.0)
 
 ## Project structure
 
 ```text
 src/           # compiler sources
-├── backend/        # ir / lower / emit / opt
+├── backend/   # ir / lower / emit / opt
 └── runtime/   # runtime support
 examples/      # sample programs
 assets/        # logo and pipeline diagrams
@@ -344,7 +306,7 @@ README.md
 
 ## Documentation
 
-- [LanguageGuide.md](LanguageGuide.md) — syntax and semantics
+- [LanguageGuide.md](LanguageGuide.md) - syntax and semantics
 - [WikiBooks (RU)](https://ru.wikibooks.org/wiki/RMox)
 
 ## License
