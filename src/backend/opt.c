@@ -11,14 +11,34 @@
 #include <limits.h>
 #include <ctype.h>
 
+static int safe_add(int64_t a, int64_t b, int64_t *out) {
+    if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) return 0;
+    *out = a + b; return 1;
+}
+static int safe_sub(int64_t a, int64_t b, int64_t *out) {
+    if ((b > 0 && a < INT64_MIN + b) || (b < 0 && a > INT64_MAX + b)) return 0;
+    *out = a - b; return 1;
+}
+static int safe_mul(int64_t a, int64_t b, int64_t *out) {
+    if (a == 0 || b == 0) { *out = 0; return 1; }
+    if (a == -1 && b == INT64_MIN) return 0;
+    if (b == -1 && a == INT64_MIN) return 0;
+    if (a > 0) {
+        if (b > 0) { if (a > INT64_MAX / b) return 0; }
+        else { if (b < INT64_MIN / a) return 0; }
+    } else {
+        if (b > 0) { if (a < INT64_MIN / b) return 0; }
+        else { if (a != 0 && b < INT64_MAX / a) return 0; }
+    }
+    *out = a * b; return 1;
+}
 static int ir_fold_binary(IrOp op, int64_t a, int64_t b, int64_t *out) {
     switch (op) {
-        case IR_ADD: *out = a + b; return 1;
-        case IR_SUB: *out = a - b; return 1;
-        case IR_MUL: *out = a * b; return 1;
+        case IR_ADD: return safe_add(a, b, out);
+        case IR_SUB: return safe_sub(a, b, out);
+        case IR_MUL: return safe_mul(a, b, out);
         case IR_DIV:
             if (b == 0) return 0;
-            /* INT64_MIN / -1 overflows and raises SIGFPE on x86 */
             if (a == INT64_MIN && b == -1) { *out = INT64_MIN; return 1; }
             *out = a / b; return 1;
         case IR_MOD:
@@ -115,9 +135,14 @@ static int ir_opt_pass(IrFunc *f) {
 
             case IR_NEG:
                 if (IS_KNOWN(in->a)) {
-                    ir_to_imm(in, -kval[in->a]);
-                    SET(in->dst, in->imm);
-                    changed = 1;
+                    if (kval[in->a] == INT64_MIN) {
+                        /* leave as NEG of IMM to avoid UB */
+                        KILL(in->dst);
+                    } else {
+                        ir_to_imm(in, -kval[in->a]);
+                        SET(in->dst, in->imm);
+                        changed = 1;
+                    }
                 } else {
                     KILL(in->dst);
                 }
@@ -428,4 +453,3 @@ void ir_optimize_module(IrModule *mod) {
     for (int i = 0; i < mod->func_count; i++)
         ir_opt_func(&mod->funcs[i]);
 }
-
