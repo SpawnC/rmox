@@ -104,6 +104,9 @@ var string message = "Hello";
 var float ratio = 3.14;
 var int z = zero;
 ```
+The GC will be invoked at the programmer's discretion;
+```gc ptr[T]``` - it will not be present by default.
+
 
 | Type | Meaning |
 |------|---------|
