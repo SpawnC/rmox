@@ -2,7 +2,6 @@
 #include "compiler.h"
 #include <errno.h>
 
-
 typedef struct { const char *name; TokenType type; } Keyword;
 
 static const Keyword keywords[] = {
@@ -20,7 +19,7 @@ static const Keyword keywords[] = {
     {"override", TOK_OVERRIDE}, {"typedef", TOK_TYPEDEF},
     {"and", TOK_AND}, {"or", TOK_OR}, {"not", TOK_NOT},
     {"ptr", TOK_PTR}, {"shared", TOK_SHARED}, {"gen", TOK_GEN},
-    {"async", TOK_ASYNC}, {"await", TOK_AWAIT}, {"spawn", TOK_SPAWN},
+    {"async", TOK_ASYNC}, {"gc", TOK_GC}, {"await", TOK_AWAIT}, {"spawn", TOK_SPAWN},
     {"yield", TOK_YIELD}, {"tier0", TOK_TIER0}, {"tier1", TOK_TIER1},
     {"tier2", TOK_TIER2}, {"unsafe", TOK_UNSAFE}, {"use", TOK_USE},
     {"capability", TOK_CAPABILITY}, {"asm", TOK_ASM},
@@ -245,11 +244,13 @@ static Token number_literal(Compiler *c, int line, int col) {
         memcpy(buf, digits, (size_t)dlen); buf[dlen] = '\0';
         errno = 0;
         unsigned long long v = strtoull(buf, NULL, base);
-        /* allow 9223372036854775808 so unary minus can form INT64_MIN */
+        //allow 9223372036854775808 so unary minus can form INT64_MIN
+
         if (errno == ERANGE || v > (unsigned long long)INT64_MAX + 1ULL)
             return error_token(c, line, col, "integer literal is too large for 64-bit int", NULL);
         t = make_token(c, TOK_INT_LIT, line, col);
-        t.as.int_val = (int64_t)v; /* bit-pattern OK for 2^63 */
+        t.as.int_val = (int64_t)v; //bit-pattern OK for 2^63
+
     }
     return t;
 }
@@ -413,6 +414,7 @@ const char *token_type_name(TokenType t) {
         case TOK_SHARED: return "TOK_SHARED";
         case TOK_GEN: return "TOK_GEN";
         case TOK_ASYNC: return "TOK_ASYNC";
+        case TOK_GC: return "TOK_GC";
         case TOK_AWAIT: return "TOK_AWAIT";
         case TOK_SPAWN: return "TOK_SPAWN";
         case TOK_YIELD: return "TOK_YIELD";
