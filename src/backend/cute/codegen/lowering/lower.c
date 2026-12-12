@@ -42,9 +42,45 @@ static const NcgReg ncg_ra_pool[NCG_RA_N] = {
     NCG_REG_R15, NCG_REG_R10, NCG_REG_R11, NCG_REG_R9
 };
 
+
+static char *ncg_unescape(const char *s) {
+    if (!s) return ncg_strdup("");
+    size_t n = strlen(s);
+    char *out = (char *)malloc(n + 1);
+    if (!out) return NULL;
+    size_t w = 0;
+    for (size_t i = 0; s[i]; i++) {
+        if (s[i] == '\\' && s[i+1]) {
+            char c = s[++i];
+            if (c == 'n') out[w++] = '\n';
+            else if (c == 't') out[w++] = '\t';
+            else if (c == 'r') out[w++] = '\r';
+            else if (c == '0') out[w++] = '\0';
+            else if (c == '\\') out[w++] = '\\';
+            else if (c == '"') out[w++] = '"';
+            else if (c == '\'') out[w++] = '\'';
+            else out[w++] = c;
+        } else {
+            out[w++] = s[i];
+        }
+    }
+    out[w] = 0;
+    return out;
+}
+
+//
+// Stack home for virtual register v matches the NASM backend:
+//   [rbp - 8*(v+1)]
+// Using the vreg id as the slot index keeps arrays contiguous.
+//
+static int32_t vreg_home(int vreg) {
+    return -8 * (vreg + 1);
+}
+
 static int32_t spill_disp(NcgLowerResult *r, int spill_idx) {
     (void)r;
-    return -8 * (spill_idx + 1);
+    // spill_idx is treated as a vreg id after regalloc rewrite below
+    return vreg_home(spill_idx);
 }
 
 static int vreg_is_reg(NcgLowerResult *r, int v) {
@@ -56,7 +92,9 @@ static NcgReg vreg_reg(NcgLowerResult *r, int v) {
 }
 
 static int vreg_spill(NcgLowerResult *r, int v) {
-    return -(r->vreg_map[v] + 2);
+    (void)r;
+    // home is keyed by vreg id, not by spill order
+    return v;
 }
 
 static void emit_load_vreg(NcgLowerResult *r, NcgReg dest, int vreg) {
@@ -96,70 +134,37 @@ static void emit_store_vreg(NcgLowerResult *r, int vreg, NcgReg src) {
 }
 
 static void ncg_regalloc(NcgLowerResult *r, const IrFunc *fn) {
+    //
+    // Count how many virtual registers the function touches.
+    //
     int nv = fn->n_vregs > 0 ? fn->n_vregs : 1;
     for (int i = 0; i < fn->inst_count; i++) {
         const IrInst *in = &fn->insts[i];
         int ids[3] = {in->dst, in->a, in->b};
         for (int k = 0; k < 3; k++)
             if (ids[k] + 1 > nv) nv = ids[k] + 1;
+        // array base lives in imm for LOAD/STORE
+        if ((in->op == IR_LOAD || in->op == IR_STORE) && in->imm + 1 > nv)
+            nv = (int)in->imm + 1;
     }
     if (nv < 1) nv = 1;
     r->n_vregs = nv;
     r->vreg_map = (int *)calloc((size_t)nv, sizeof(int));
-    int *first = (int *)malloc(sizeof(int) * (size_t)nv);
-    int *last = (int *)malloc(sizeof(int) * (size_t)nv);
-    for (int v = 0; v < nv; v++) { first[v] = -1; last[v] = -1; }
-    for (int i = 0; i < fn->inst_count; i++) {
-        const IrInst *in = &fn->insts[i];
-        int ids[3] = {in->dst, in->a, in->b};
-        for (int k = 0; k < 3; k++) {
-            int v = ids[k];
-            if (v < 0 || v >= nv) continue;
-            if (first[v] < 0) first[v] = i;
-            last[v] = i;
-        }
-    }
-    for (int i = 0; i < fn->n_params && i < nv; i++) {
-        if (first[i] < 0) first[i] = 0;
-        if (last[i] < 0) last[i] = 0;
-    }
-    //linear scan: assign pool regs without overlap
-    int reg_until[NCG_RA_N];
-    for (int i = 0; i < NCG_RA_N; i++) reg_until[i] = -1;
-    r->spill_count = 0;
-    //sort vregs by first use
-    int *order = (int *)malloc(sizeof(int) * (size_t)nv);
-    for (int v = 0; v < nv; v++) order[v] = v;
-    for (int a = 0; a < nv; a++) {
-        for (int b = a + 1; b < nv; b++) {
-            if (first[order[b]] < first[order[a]]) {
-                int tmp = order[a]; order[a] = order[b]; order[b] = tmp;
-            }
-        }
-    }
-    for (int oi = 0; oi < nv; oi++) {
-        int v = order[oi];
-        if (first[v] < 0) {
-            r->vreg_map[v] = -2 - r->spill_count++;
-            continue;
-        }
-        int chosen = -1;
-        for (int ri = 0; ri < NCG_RA_N; ri++) {
-            if (reg_until[ri] < first[v]) {
-                chosen = ri;
-                break;
-            }
-        }
-        if (chosen >= 0) {
-            r->vreg_map[v] = (int)ncg_ra_pool[chosen];
-            reg_until[chosen] = last[v];
-        } else {
-            r->vreg_map[v] = -2 - r->spill_count++;
-        }
-    }
-    free(order);
-    free(first);
-    free(last);
+    //
+    // Register assignment policy (temporary, correctness first):
+    //
+    //   Every vreg owns a fixed stack home: [rbp - 8*(v+1)].
+    //   This matches the NASM emitter layout so array elements
+    //   that are consecutive vregs stay consecutive in memory.
+    //
+    //   Physical registers are only used as temporaries inside
+    //   individual instruction sequences (rax/rcx/...).
+    //   A real linear-scan allocator can come back once arrays
+    //   and spills share one coherent home map.
+    //
+    r->spill_count = nv;
+    for (int v = 0; v < nv; v++)
+        r->vreg_map[v] = -2 - v;
 }
 
 static void emit_binop_rr(NcgLowerResult *r, NcgOpcode op, int dst, int a, int b) {
@@ -236,7 +241,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     if (!fn || !out) return -1;
     ncg_lower_result_init(out);
     ncg_regalloc(out, fn);
-    out->frame_slots = out->spill_count > 0 ? out->spill_count : 1;
+    out->frame_slots = out->n_vregs > 0 ? out->n_vregs : 1;
 
     //callee-save into stack slots below frame to avoid broken epilogue
     static const NcgReg callees[] = {
@@ -257,8 +262,9 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     ncg_lower_push(out, ncg_inst_mov_rr(NCG_REG_RBP, NCG_REG_RSP));
     {
         int64_t bytes = (int64_t)(out->frame_slots + nsav) * 8;
-        if ((bytes + 8) % 16 != 0) bytes += 8;
-        if (bytes < 8) bytes = 8;
+        //after push rbp, rsp is misaligned by 8; allocate multiple of 16
+        if (bytes % 16 != 0) bytes = (bytes + 15) & ~15;
+        if (bytes < 16) bytes = 16;
         ncg_lower_push(out, ncg_inst_sub_ri(NCG_REG_RSP, bytes));
     }
     {
@@ -354,6 +360,19 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     NcgInst sh;
                     memset(&sh, 0, sizeof(sh));
                     sh.op = NCG_OP_SHL_RC;
+                    sh.dst = NCG_REG_RAX;
+                    ncg_lower_push(out, sh);
+                }
+                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                break;
+            case IR_SHR:
+                emit_load_vreg(out, NCG_REG_RAX, in->a);
+                emit_load_vreg(out, NCG_REG_RCX, in->b);
+                {
+                    NcgInst sh;
+                    memset(&sh, 0, sizeof(sh));
+                    //logical right shift via SAR for signed ints matching language >> on int
+                    sh.op = NCG_OP_SAR_RC;
                     sh.dst = NCG_REG_RAX;
                     ncg_lower_push(out, sh);
                 }
@@ -474,7 +493,14 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             case IR_LOAD:
                 if (in->b > 0) {
-                    //array: a=index, b=len, imm=base slot
+                    //
+                    // Array element load.
+                    // in->a = index vreg, in->b = length, in->imm = base vreg
+                    // Element i lives at [rbp - 8*(base - i + 1)] in emit;
+                    // with upward indexing from base slot: home(base) + i*8
+                    // only if a[0] is at base and a[i] at base-i in vreg space.
+                    // emit does: lea rbx, [rbp+slot(base)]; add rbx, index*8
+                    //
                     int base = (int)in->imm;
                     emit_load_vreg(out, NCG_REG_RAX, in->a);
                     {
@@ -491,18 +517,8 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     {
                         NcgInst lea; memset(&lea,0,sizeof(lea));
                         lea.op = NCG_OP_LEA; lea.dst = NCG_REG_RCX; lea.base = NCG_REG_RBP;
-                        if (vreg_is_reg(out, base)) {
-                            lea.disp = -8;
-                        } else {
-                            lea.disp = spill_disp(out, vreg_spill(out, base));
-                        }
-                        //array base is local slot home of first element - use spill of base vreg
-                        if (!vreg_is_reg(out, base))
-                            lea.disp = spill_disp(out, vreg_spill(out, base));
-                        else {
-                            //force: arrays are stack slots starting at base vreg's stack home
-                            lea.disp = -8 * (base + 1);
-                        }
+                        //array storage is consecutive locals at [rbp-8*(vreg+1)]
+                        lea.disp = -8 * (base + 1);
                         ncg_lower_push(out, lea);
                     }
                     {
@@ -571,28 +587,21 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     }
                 }
                 break;
-            case IR_LEA_LOCAL:
-                
-                {
-                    NcgInst lea;
-                    memset(&lea, 0, sizeof(lea));
-                    lea.op = NCG_OP_LEA;
-                    lea.dst = NCG_REG_RAX;
-                    lea.base = NCG_REG_RBP;
-                    //address of spill or temp area: if reg-only vreg, still give stack home via forced spill address
-                    {
-                        int v = in->a >= 0 ? in->a : in->dst;
-                        if (vreg_is_reg(out, v)) {
-                            //materialize by storing to a temp spill - use spill 0 pad
-                            lea.disp = -8;
-                        } else {
-                            lea.disp = spill_disp(out, vreg_spill(out, v));
-                        }
-                    }
-                    ncg_lower_push(out, lea);
-                }
+            case IR_LEA_LOCAL: {
+                //
+                // Address of a local slot. Always [rbp - 8*(v+1)].
+                //
+                int v = in->a >= 0 ? in->a : in->dst;
+                NcgInst lea;
+                memset(&lea, 0, sizeof(lea));
+                lea.op = NCG_OP_LEA;
+                lea.dst = NCG_REG_RAX;
+                lea.base = NCG_REG_RBP;
+                lea.disp = vreg_home(v);
+                ncg_lower_push(out, lea);
                 emit_store_vreg(out, in->dst, NCG_REG_RAX);
                 break;
+            }
             case IR_ARG:
                 //collected at IR_CALL by scanning backwards
                 break;
@@ -720,11 +729,12 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     out->str_ref_cap = ncap;
                 }
                 int sri = out->str_ref_count;
+                static int str_uid = 0;
                 char nm[64];
-                snprintf(nm, sizeof nm, ".Lstr_%p_%d", (void *)out, sri);
+                snprintf(nm, sizeof nm, ".Lstr_%d", str_uid++);
                 out->str_refs[sri].inst_index = (size_t)out->inst_count;
                 out->str_refs[sri].str_id = sid;
-                out->str_refs[sri].bytes = ncg_strdup(s);
+                out->str_refs[sri].bytes = ncg_unescape(s);
                 out->str_ref_count++;
                 NcgInst lea;
                 memset(&lea, 0, sizeof(lea));
@@ -803,10 +813,11 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 {
                     NcgOpcode jop = NCG_OP_JE_REL;
                     if (in->op == IR_FCMPNE) jop = NCG_OP_JNE_REL;
-                    if (in->op == IR_FCMPLT) jop = NCG_OP_JL_REL;
-                    if (in->op == IR_FCMPLE) jop = NCG_OP_JLE_REL;
-                    if (in->op == IR_FCMPGT) jop = NCG_OP_JG_REL;
-                    if (in->op == IR_FCMPGE) jop = NCG_OP_JGE_REL;
+                    //ucomiss sets CF/ZF; use unsigned branches
+                    if (in->op == IR_FCMPLT) jop = NCG_OP_JB_REL;
+                    if (in->op == IR_FCMPLE) jop = NCG_OP_JBE_REL;
+                    if (in->op == IR_FCMPGT) jop = NCG_OP_JA_REL;
+                    if (in->op == IR_FCMPGE) jop = NCG_OP_JAE_REL;
                     int lab_t = ++out->max_label, lab_d = ++out->max_label;
                     NcgInst j; memset(&j,0,sizeof(j)); j.op = jop; j.label_id = lab_t;
                     ncg_lower_push(out, j);
@@ -851,6 +862,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             }
             default:
+                fprintf(stderr, "ncg: unsupported IR op %d\n", (int)in->op);
                 out->error++;
                 break;
         }
@@ -922,31 +934,20 @@ int ncg_lower_module_to_object(Compiler *c, const IrModule *mod, NcgObject *obj)
         }
         //rebuild str symbols with actual inst sym names
         for (int si = 0; si < lr.str_ref_count; si++) {
-            size_t roff = 0;
-            //find content offset by scanning - simpler: re-append unique
-            roff = obj->sections[NCG_SEC_RODATA].buf.len;
+            size_t roff = obj->sections[NCG_SEC_RODATA].buf.len;
             const char *bytes = lr.str_refs[si].bytes ? lr.str_refs[si].bytes : "";
-            ncg_buf_bytes(&obj->sections[NCG_SEC_RODATA].buf, bytes, strlen(bytes) + 1);
+            size_t blen = strlen(bytes);
+            ncg_buf_bytes(&obj->sections[NCG_SEC_RODATA].buf, bytes, blen + 1);
             const char *nm = NULL;
-            //sym on LEA inst
-            for (int j = 0; j < lr.inst_count; j++) {
-                if (lr.insts[j].op == NCG_OP_LEA_RIP && lr.insts[j].sym) {
-                    //count which lea
-                }
-            }
-            int lea_i = 0;
-            for (int j = 0; j < lr.inst_count; j++) {
-                if (lr.insts[j].op == NCG_OP_LEA_RIP && lr.insts[j].sym) {
-                    if (lea_i == si) { nm = lr.insts[j].sym; break; }
-                    lea_i++;
-                }
-            }
+            size_t ii = lr.str_refs[si].inst_index;
+            if ((int)ii < lr.inst_count && lr.insts[ii].op == NCG_OP_LEA_RIP && lr.insts[ii].sym)
+                nm = lr.insts[ii].sym;
             if (!nm) {
                 static char tmp[64];
                 snprintf(tmp, sizeof tmp, ".Lstr_%d_%d", fi, si);
                 nm = tmp;
             }
-            ncg_object_add_symbol(obj, nm, NCG_SYM_LOCAL, NCG_SEC_RODATA, roff, strlen(bytes) + 1);
+            ncg_object_add_symbol(obj, nm, NCG_SYM_LOCAL, NCG_SEC_RODATA, roff, blen + 1);
         }
         size_t start = obj->sections[NCG_SEC_TEXT].buf.len;
         ncg_buf_bytes(&obj->sections[NCG_SEC_TEXT].buf, buf.data, buf.len);
