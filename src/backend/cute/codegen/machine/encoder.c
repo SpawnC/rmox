@@ -183,9 +183,11 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
             ncg_buf_i32(b, 0);
             break;
         case NCG_OP_CALL_R: {
+            //
+            // call r/m64
+            // opcode FF /2, ModRM.mod=11 for register
+            //
             int rb = ncg_reg_is_extended(d);
-            if (rb) emit_rex(b, 0, 0, 0, 1);
-            else if (ncg_reg_code(d) >= 0) {  }
             emit_rex(b, 0, 0, 0, rb);
             ncg_buf_u8(b, 0xFF);
             emit_modrm(b, 3, 2, ncg_reg_code(d));
@@ -206,6 +208,14 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
         case NCG_OP_JG_REL:
             emit_jcc(b, 0xF, 0);
             break;
+        case NCG_OP_JB_REL:
+            ncg_buf_u8(b, 0x0F); ncg_buf_u8(b, 0x82); ncg_buf_i32(b, 0); break;
+        case NCG_OP_JBE_REL:
+            ncg_buf_u8(b, 0x0F); ncg_buf_u8(b, 0x86); ncg_buf_i32(b, 0); break;
+        case NCG_OP_JA_REL:
+            ncg_buf_u8(b, 0x0F); ncg_buf_u8(b, 0x87); ncg_buf_i32(b, 0); break;
+        case NCG_OP_JAE_REL:
+            ncg_buf_u8(b, 0x0F); ncg_buf_u8(b, 0x83); ncg_buf_i32(b, 0); break;
         case NCG_OP_JGE_REL:
             emit_jcc(b, 0xD, 0);
             break;
