@@ -10,9 +10,9 @@
 #include <ctype.h>
 #include <stdarg.h>
 
-#define RMOX_VERSION_MAJOR 1
-#define RMOX_VERSION_MINOR 9
-#define RMOX_VERSION_STRING "1.9"
+#define RMOX_VERSION_MAJOR 2
+#define RMOX_VERSION_MINOR 0
+#define RMOX_VERSION_STRING "2.0"
 
 
 typedef enum {
@@ -69,6 +69,7 @@ typedef enum {
     TOK_SHARED,
     TOK_GEN,
     TOK_ASYNC,
+    TOK_GC,
     TOK_AWAIT,
     TOK_SPAWN,
     TOK_YIELD,
@@ -298,7 +299,8 @@ struct AstNode {
     int line;
     int col;
     Type *type;
-    const char *source_file; /* originating file (imports) */
+    const char *source_file; //originating file (imports)
+
 
     union {
 
@@ -425,6 +427,7 @@ struct AstNode {
             AstNode *body;
             bool is_gen;
             bool is_async;
+            bool is_gc;
             bool is_export;
             int  tier;
         } func;
