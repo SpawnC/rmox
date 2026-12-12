@@ -1,4 +1,5 @@
 //main.c
+#define _POSIX_C_SOURCE 200809L
 #include "compiler.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,7 +209,7 @@ static char *read_file(const char *path) {
 
 static void usage(const char *prog) {
     fprintf(stderr,
-        "rMox compiler (rmoxc) %s — IR → x86-64\n"
+        "rMox compiler (rmoxc) %s - IR -> x86-64\n"
         "Usage: %s [options] <file.rmx>\n"
         "\n"
         "Options:\n"
@@ -220,8 +221,8 @@ static void usage(const char *prog) {
         "  --verbose     extra progress messages\n"
         "  --help        show this help\n"
         "\n"
-        "Pipeline: parse → import → check → semantic → IR → NASM\n"
-        "          → nasm -f elf64 → ld  (when not -S)\n"
+        "Pipeline: parse -> import -> check -> semantic -> IR -> NASM\n"
+        "          -> nasm -f elf64 -> ld  (when not -S)\n"
         "Set NASM=/path/to/nasm if it is not on PATH.\n",
         RMOX_VERSION_STRING, prog);
 }
@@ -395,7 +396,8 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
     path_dirname(from_file, dir, sizeof dir);
 
 
-    /* Snapshot import nodes first — prepend_decl shifts indices. */
+    //Snapshot import nodes first - prepend_decl shifts indices.
+
     AstNode *import_nodes[512];
     int n_imports = 0;
     for (int i = 0; i < program->as.block.stmt_count && n_imports < 512; i++) {
@@ -424,9 +426,25 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
         }
 
 
-        char candidates[5][1024];
+        
+        char candidates[64][1024];
         int nc = 0;
         path_join(candidates[nc++], sizeof candidates[0], dir, rel);
+        {
+            const char *rpath = getenv("RMOX_PATH");
+            if (rpath && rpath[0]) {
+                char buf[2048];
+                snprintf(buf, sizeof buf, "%s", rpath);
+                char *p = buf;
+                while (p && *p && nc < 60) {
+                    char *colon = strchr(p, ':');
+                    if (colon) *colon = '\0';
+                    if (p[0])
+                        path_join(candidates[nc++], sizeof candidates[0], p, rel);
+                    p = colon ? colon + 1 : NULL;
+                }
+            }
+        }
         snprintf(candidates[nc++], sizeof candidates[0], "%s", rel);
         path_join(candidates[nc++], sizeof candidates[0], "examples", rel);
         path_join(candidates[nc++], sizeof candidates[0], "lib", rel);
@@ -441,9 +459,8 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
         AstNode *imported = NULL;
         for (int ci = 0; ci < nc; ci++) {
             if (already_imported(candidates[ci])) {
-                full[0] = '\0';
-                imported = NULL;
                 snprintf(full, sizeof full, "%s", candidates[ci]);
+                imported = NULL;
                 break;
             }
             FILE *probe = fopen(candidates[ci], "rb");
@@ -458,15 +475,14 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
             continue;
         }
         if (!imported || !full[0]) {
-            diag_warn(host, d, "r1", "cannot import '%s' (searched next to file, ., examples/, lib/)", rel);
+            diag_error(host, d, "r1",
+                "cannot import '%s' (searched next to file, RMOX_PATH, ., examples/, lib/)", rel);
             continue;
         }
         mark_imported(full);
 
-
         if (!resolve_imports_in(host, imported, full))
             return 0;
-
 
         if (imported->kind == AST_BLOCK) {
             int has_export = 0;
@@ -479,9 +495,9 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
                 AstNode *id = imported->as.block.stmts[j];
                 if (!id) continue;
                 if (id->kind == AST_IMPORT) continue;
-                /* Always bring functions/types: export is a visibility tag for
-                   external API docs, but helpers must remain available. */
-                (void)has_export;
+                
+                if (has_export && id->kind == AST_FUNC_DECL && !id->as.func.is_export)
+                    continue;
                 prepend_decl(program, id);
             }
         }
@@ -496,6 +512,7 @@ int main(int argc, char **argv) {
     int asm_only = 0;
     int obj_only = 0;
     int do_run = 0;
+    int native_backend = 0;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
@@ -506,8 +523,10 @@ int main(int argc, char **argv) {
             obj_only = 1;
         } else if (strcmp(argv[i], "-run") == 0) {
             do_run = 1;
+        } else if (strcmp(argv[i], "-native") == 0) {
+            native_backend = 1;
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
-            printf("rmoxc %s (IR backend, x86-64 NASM)\n", RMOX_VERSION_STRING);
+            printf("rmoxc %s (2.0 IR+NASM default, -native experimental)\n", RMOX_VERSION_STRING);
             return 0;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
@@ -546,7 +565,7 @@ int main(int argc, char **argv) {
         obj_only = 1;
 
     if (verbose)
-        fprintf(stderr, "rmoxc: compiling %s → %s%s\n", input, output,
+        fprintf(stderr, "rmoxc: compiling %s -> %s%s\n", input, output,
                 asm_only ? " (asm)" : obj_only ? " (obj)" : " (binary)");
 
     char *source = read_file(input);
@@ -604,6 +623,39 @@ int main(int argc, char **argv) {
         temp_asm = 1;
     }
 
+    if (native_backend) {
+        char obj_path[1024];
+        if (obj_only || ends_with(output, ".o"))
+            snprintf(obj_path, sizeof obj_path, "%s", output);
+        else
+            snprintf(obj_path, sizeof obj_path, "%s.o", output);
+        extern bool ncg_compile_to_obj(Compiler *c, AstNode *program, const char *obj_path);
+        if (!ncg_compile_to_obj(&c, program, obj_path)) {
+            return 1;
+        }
+        if (obj_only || ends_with(output, ".o")) {
+            if (verbose) printf("rmoxc: -native wrote %s\n", obj_path);
+            return c.had_error ? 1 : 0;
+        }
+        //link with ld
+        {
+            char cmd[2048];
+            snprintf(cmd, sizeof cmd, "gcc -o %s %s", output, obj_path);
+            int st = system(cmd);
+            if (st != 0) {
+                fprintf(stderr, "rmoxc: -native: ld failed for %s\n", obj_path);
+                return 1;
+            }
+            if (verbose) printf("rmoxc: -native %s -> %s\n", obj_path, output);
+            if (do_run) {
+                char runc[1100];
+                snprintf(runc, sizeof runc, "%s", output);
+                int rc = system(runc);
+                return WIFEXITED(rc) ? WEXITSTATUS(rc) : 1;
+            }
+            return 0;
+        }
+    }
     if (!ir_compile(&c, program, asm_path)) {
         fprintf(stderr, "rmoxc: code generation failed\n");
         free(source);
@@ -611,7 +663,7 @@ int main(int argc, char **argv) {
     }
 
     if (asm_only) {
-        printf("rmoxc: %s → %s\n", input, asm_path);
+        printf("rmoxc: %s -> %s\n", input, asm_path);
         compiler_free_ast(&c);
         free(source);
         return 0;
@@ -627,7 +679,7 @@ int main(int argc, char **argv) {
 
     if (!find_nasm(nasm, sizeof nasm)) {
         fprintf(stderr,
-            "rmoxc: nasm not found — assembly left at %s\n"
+            "rmoxc: nasm not found - assembly left at %s\n"
             "        install nasm or set NASM=/path/to/nasm\n"
             "        (or use -S to emit assembly only)\n",
             asm_path);
@@ -656,7 +708,7 @@ int main(int argc, char **argv) {
 
     if (obj_only) {
         if (temp_asm) unlink(asm_path);
-        printf("rmoxc: %s → %s\n", input, obj_path);
+        printf("rmoxc: %s -> %s\n", input, obj_path);
         free(source);
         return 0;
     }
@@ -676,7 +728,7 @@ int main(int argc, char **argv) {
     if (temp_asm) unlink(asm_path);
     if (temp_obj) unlink(obj_path);
 
-    printf("rmoxc: %s → %s\n", input, output);
+    printf("rmoxc: %s -> %s\n", input, output);
 
     if (do_run) {
         char cmd[1024];
