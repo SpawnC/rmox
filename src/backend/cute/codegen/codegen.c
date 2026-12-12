@@ -15,6 +15,8 @@ static int is_branch(NcgOpcode op) {
         case NCG_OP_JMP_REL: case NCG_OP_CALL_REL:
         case NCG_OP_JZ_REL: case NCG_OP_JNZ_REL:
         case NCG_OP_JE_REL: case NCG_OP_JNE_REL:
+        case NCG_OP_JB_REL: case NCG_OP_JBE_REL:
+        case NCG_OP_JA_REL: case NCG_OP_JAE_REL:
         case NCG_OP_JL_REL: case NCG_OP_JLE_REL:
         case NCG_OP_JG_REL: case NCG_OP_JGE_REL:
             return 1;
