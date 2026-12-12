@@ -10,7 +10,7 @@ is a statically typed systems language for Linux x86-64.
 
 The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
-Current release: **1.9**
+Current release: **2.0**
 
 ## Features
 
@@ -26,23 +26,24 @@ Current release: **1.9**
 - `switch` with multi-case arms
 - `defer`, generators (`yield`)
 - Real async: `spawn` / `await` (fork + wait, simple task table)
-- Modules and imports
+- Modules 2.0: `export` visibility, `RMOX_PATH` search, hard error on missing import
 - Inline NASM
 - Built-in stdlib (`print`, `print_int`, `print_float`, `len`, ...)
 - Constant folding and peephole opts
 - Shift operators `<<` `>>`
 - Compile-time `len` for fixed arrays
 - `float` type, IEEE754 arithmetic, `print_float`
+- Managed strings: `string + string`, `s += t` (concat into rotating buffers)
 
 ## In development
 
 | Version | Planned |
 |---------|---------|
-| **2.0** | small GC, managed strings, modules 2.0, codegen overhaul (`-native` / `backend/cute/`) |
+| **2.0** | released: `-native` machine codegen (`backend/cute/`, `ncg_`), small GC, modules 2.0, managed strings |
 | **2.1** | `rmh` package manager / helper |
 | **2.2** | further stdlib + package ecosystem |
 
-Default pipeline stays IR -> NASM -> `ld`. Optional direct machine-code path is planned for 2.0 behind a flag, not as a dependency of normal builds.
+Default pipeline stays IR -> NASM -> `ld`. Optional direct machine-code path: `rmoxc file.rmx -native -o a.out` (experimental, ELF64 via `ncg_`).
 
 ## Requirements
 
@@ -104,9 +105,6 @@ var string message = "Hello";
 var float ratio = 3.14;
 var int z = zero;
 ```
-The GC will be invoked at the programmer's discretion;
-```gc ptr[T]``` - it will not be present by default.
-
 
 | Type | Meaning |
 |------|---------|
@@ -287,11 +285,11 @@ file.rmx:4:5: error (r3): type mismatch in assignment: cannot assign 'string' to
 ## Limitations
 
 - Linux x86-64 only
-- No garbage collector (planned in 2.0)
+- Explicit GC available (`gc` functions / `backend/cute/gc`); default code stays unmanaged
 - No ownership / borrow checker
 - No circular imports
 - Async is a simple task model, not a full scheduler
-- Default backend still uses NASM (direct machine codegen is planned for 2.0)
+- Default backend still uses NASM; `-native` emits machine code without NASM
 
 ## Project structure
 
