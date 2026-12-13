@@ -1,4 +1,8 @@
 //heap.c
+
+//
+// Role: GC heap segments, freelist, and block allocation.
+//
 #include "internal.h"
 
 GcHeap g_heap;
@@ -148,12 +152,17 @@ GcBlock *gc_heap_alloc_block(size_t payload) {
 
     GcBlock *reuse = freelist_pop(payload);
     if (reuse) {
-        reuse->header.size = payload;
+        //
+        // Keep the original capacity. Shrinking size permanently lost
+        // the rest of the block on later free/reuse.
+        //
+        if (reuse->header.size < payload)
+            reuse->header.size = payload;
         reuse->header.flags = 0;
         reuse->header.type_id = GC_TYPE_RAW;
         reuse->header.reserved = 0;
-        memset(reuse->payload, 0, payload);
-        g_heap.heap_used += payload + GC_HEADER_SIZE;
+        memset(reuse->payload, 0, reuse->header.size);
+        g_heap.heap_used += reuse->header.size + GC_HEADER_SIZE;
         return reuse;
     }
 
@@ -268,6 +277,7 @@ int gc_init(const GcConfig *cfg) {
 
 void gc_shutdown(void) {
     if (!g_heap.initialized) return;
+    gc_barrier_clear_dirty();
     for (GcBlock *b = g_heap.all_objects; b; ) {
         GcBlock *n = b->next_all;
         GcTypeInfo *ti = gc_typeinfo_get(b->header.type_id);
