@@ -52,6 +52,8 @@ typedef enum {
     NCG_OP_JBE_REL,
     NCG_OP_JA_REL,
     NCG_OP_JAE_REL,
+    NCG_OP_JP_REL,
+    NCG_OP_JNP_REL,
     NCG_OP_LEA,
     NCG_OP_LEA_RIP,
     NCG_OP_CQO,
