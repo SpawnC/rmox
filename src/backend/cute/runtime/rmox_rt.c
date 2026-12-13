@@ -7,11 +7,15 @@
 // instead and keep the same symbol names the IR expects.
 //
 
+#define _POSIX_C_SOURCE 200809L
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
 #include <unistd.h>
+#include <sys/wait.h>
+#include <sys/types.h>
 #include <errno.h>
 
 //--- basic I/O ---
@@ -35,6 +39,23 @@ void print_char(int64_t c) {
 
 void print_str(const char *s) {
     print(s);
+}
+
+//same output as the NASM path: 6 truncated fractional digits
+void print_float(int64_t bits) {
+    uint32_t u = (uint32_t)bits;
+    float x;
+    memcpy(&x, &u, sizeof x);
+    if (x != x) { print("nan"); return; }
+    if ((u & 0x7fffffffu) == 0x7f800000u) { print((u >> 31) ? "-inf" : "inf"); return; }
+    if (u >> 31) x = -x;
+    long long ip = (long long)x;
+    float scaled = (x - (float)ip) * 1000000.0f;
+    long long frac = (long long)scaled;
+    if (frac < 0) frac = 0;
+    if (frac >= 1000000) { frac = 0; ip++; }
+    printf("%s%lld.%06lld", (u >> 31) ? "-" : "", ip, frac);
+    fflush(stdout);
 }
 
 //--- exit / panic ---
@@ -74,7 +95,10 @@ int64_t input_int(void) {
 
 static uint64_t __rmox_seed;
 
-int64_t rand_int(int64_t limit) {
+//IR calls "rand"; the asm label avoids clashing with libc's int rand(void)
+int64_t rmox_rand(int64_t limit) __asm__("rand");
+
+int64_t rmox_rand(int64_t limit) {
     if (__rmox_seed == 0) __rmox_seed = 1234567ull;
     __rmox_seed = __rmox_seed * 1103515245ull + 12345ull;
     if (limit <= 0) return 0;
@@ -127,42 +151,68 @@ int64_t *__rmox_sret_ptr(void) {
     return __rmox_sret;
 }
 
-//--- async / task stubs (cooperative placeholders) ---
+//--- async: fork + pipe + waitpid, same model as the NASM path ---
 
-enum { RMOX_TASK_MAX = 32 };
+enum { RMOX_TASK_MAX = 16 };
 
-static int64_t __rmox_tasks[RMOX_TASK_MAX];
-static int64_t __rmox_task_pids[RMOX_TASK_MAX];
+static struct {
+    int rfd, wfd;
+    pid_t pid;
+    int64_t val;
+} __rmox_tasks[RMOX_TASK_MAX];
 static int __rmox_task_n;
 
-int64_t __rmox_fork(void) {
-    //no real fork in -native stub; return 0 as parent path
-    return 0;
+static void __rmox_task_die(const char *what) {
+    perror(what);
+    exit(1);
 }
 
 int64_t __rmox_task_reserve(void) {
-    if (__rmox_task_n >= RMOX_TASK_MAX) return -1;
+    if (__rmox_task_n >= RMOX_TASK_MAX) {
+        fprintf(stderr, "rmox: too many tasks\n");
+        exit(1);
+    }
+    int fd[2];
+    if (pipe(fd) != 0) __rmox_task_die("rmox: pipe");
     int id = __rmox_task_n++;
-    __rmox_tasks[id] = 0;
-    __rmox_task_pids[id] = 0;
+    __rmox_tasks[id].rfd = fd[0];
+    __rmox_tasks[id].wfd = fd[1];
+    __rmox_tasks[id].pid = 0;
+    __rmox_tasks[id].val = 0;
     return id;
 }
 
+int64_t __rmox_fork(void) {
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) __rmox_task_die("rmox: fork");
+    return pid;
+}
+
 void __rmox_task_set_pid(int64_t id, int64_t pid) {
-    if (id >= 0 && id < RMOX_TASK_MAX) __rmox_task_pids[id] = pid;
+    if (id < 0 || id >= __rmox_task_n) return;
+    __rmox_tasks[id].pid = (pid_t)pid;
+    close(__rmox_tasks[id].wfd);
 }
 
 void __rmox_task_set_val(int64_t id, int64_t val) {
-    if (id >= 0 && id < RMOX_TASK_MAX) __rmox_tasks[id] = val;
-}
-
-void __rmox_task_done(void) {
-    if (__rmox_task_n > 0) __rmox_task_n--;
+    if (id < 0 || id >= __rmox_task_n) return;
+    if (write(__rmox_tasks[id].wfd, &val, sizeof val) != (ssize_t)sizeof val)
+        __rmox_task_die("rmox: task write");
 }
 
 int64_t __rmox_await(int64_t id) {
-    if (id >= 0 && id < RMOX_TASK_MAX) return __rmox_tasks[id];
-    return 0;
+    if (id < 0 || id >= __rmox_task_n) return 0;
+    if (__rmox_tasks[id].pid > 0) {
+        int64_t v = 0;
+        //read before waitpid so the child can never block on the pipe
+        if (read(__rmox_tasks[id].rfd, &v, sizeof v) != (ssize_t)sizeof v) v = 0;
+        waitpid(__rmox_tasks[id].pid, NULL, 0);
+        close(__rmox_tasks[id].rfd);
+        __rmox_tasks[id].pid = 0;
+        __rmox_tasks[id].val = v;
+    }
+    return __rmox_tasks[id].val;
 }
 
 //--- memory helpers used by some generated patterns ---
