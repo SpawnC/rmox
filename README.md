@@ -10,7 +10,7 @@ is a statically typed systems language for Linux x86-64.
 
 The compiler is written in C11. It turns `.rmx` source into native ELF binaries through an IR backend, NASM, and GNU `ld`.
 
-Current release: **2.0**
+Current release: **2.1**
 
 ## Features
 
@@ -34,14 +34,15 @@ Current release: **2.0**
 - Compile-time `len` for fixed arrays
 - `float` type, IEEE754 arithmetic, `print_float`
 - Managed strings: `string + string`, `s += t` (concat into rotating buffers)
+- `rmh` helper: init / build / run / vendor local deps (`tools/rmh/rmh.sh`)
 
 ## In development
 
 | Version | Planned |
 |---------|---------|
-| **2.0** | released: `-native` machine codegen (`backend/cute/`, `ncg_`), small GC, modules 2.0, managed strings |
-| **2.1** | `rmh` package manager / helper |
-| **2.2** | further stdlib + package ecosystem |
+| **2.1** | released: `rmh` local package helper (`tools/rmh/`) |
+| **2.2** | package path deps in compiler, more stdlib |
+| **2.3** | native parity polish + docs |
 
 Default pipeline stays IR -> NASM -> `ld`. Optional direct machine-code path: `rmoxc file.rmx -native -o a.out` (experimental, ELF64 via `ncg_`).
 
