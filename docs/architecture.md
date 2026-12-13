@@ -219,3 +219,12 @@ Suggested command shape:
 - GC and modules pieces as documented in README
 
 Later 2.x work is expected to harden native parity and expand GC / codegen, not to replace the front-end.
+## Package helper (2.1)
+
+`tools/rmh/rmh.sh` is a local helper:
+
+- reads `rmox.toml` (`name`, `version`, `entry`, optional `native`)
+- runs `rmoxc` for build/run
+- vendors directories into `deps/` via `rmh add`
+
+It does not resolve remote packages. Compiler module search still uses `RMOX_PATH`.
