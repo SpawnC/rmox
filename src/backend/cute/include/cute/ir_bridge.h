@@ -26,6 +26,7 @@ typedef struct NcgLowerResult {
     int *vreg_map;
     int n_vregs;
     int spill_count;
+    int callee_save_mask;
 } NcgLowerResult;
 
 void ncg_lower_result_init(NcgLowerResult *r);
