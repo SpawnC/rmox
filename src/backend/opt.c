@@ -1,4 +1,9 @@
 //backend/opt.c
+
+//
+// Role: IR-level optimisations shared by NASM and native backends.
+// Constant folding and simple peephole patterns on IrInst lists.
+//
 #include "../compiler.h"
 #include "../ir.h"
 #include "../rmox_float.h"
@@ -136,7 +141,8 @@ static int ir_opt_pass(IrFunc *f) {
             case IR_NEG:
                 if (IS_KNOWN(in->a)) {
                     if (kval[in->a] == INT64_MIN) {
-                        /* leave as NEG of IMM to avoid UB */
+                        //leave as NEG of IMM to avoid UB
+
                         KILL(in->dst);
                     } else {
                         ir_to_imm(in, -kval[in->a]);
