@@ -45,6 +45,8 @@ int gc_try_alloc(size_t size, GcTypeId type_id, void **out) {
     gc_heap_link_object(b);
     g_heap.stats.allocations++;
     g_heap.stats.allocated_bytes += size;
+    g_heap.stats.live_objects++;
+    g_heap.stats.live_bytes += b->header.size;
     g_heap.bytes_since_collect += size + GC_HEADER_SIZE;
     *out = (void *)b->payload;
     return 0;
