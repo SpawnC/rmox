@@ -1,4 +1,10 @@
 //emit.c
+
+//
+// Role: default backend - IR to NASM assembly text.
+// Embeds the large in-asm runtime (print, bounds, generators, async).
+// This path is the behavioural reference for the experimental -native backend.
+//
 #include "../compiler.h"
 #include "../ir.h"
 #include "../rmox_float.h"
@@ -198,7 +204,8 @@ static void ra_store(FILE *out, int *ra, int v, const char *src) {
         emitf(out, "    mov %s, %s", ra_names[ra[v]], src);
 }
 
-/* emit 64-bit immediate: use movabs when not sign-extendable 32-bit */
+//emit 64-bit immediate: use movabs when not sign-extendable 32-bit
+
 static int imm32s(int64_t v) {
     return v >= (int64_t)INT32_MIN && v <= (int64_t)INT32_MAX;
 }
@@ -206,10 +213,12 @@ static void emit_mov_imm(FILE *out, const char *reg, int64_t v) {
     if (imm32s(v))
         emitf(out, "    mov %s, %lld", reg, (long long)v);
     else
-        emitf(out, "    mov %s, %lld", reg, (long long)v); /* NASM accepts 64-bit mov r64, imm64 */
+        emitf(out, "    mov %s, %lld", reg, (long long)v); //NASM accepts 64-bit mov r64, imm64
+
 }
 static void emit_binop_imm(FILE *out, const char *op, int64_t v) {
-    /* add/sub/and/or/xor/cmp/imul with r64, imm only allow sign-extended 32-bit */
+    //add/sub/and/or/xor/cmp/imul with r64, imm only allow sign-extended 32-bit
+
     if (imm32s(v))
         emitf(out, "    %s rax, %lld", op, (long long)v);
     else {
@@ -258,7 +267,8 @@ static void emit_func(FILE *out, IrFunc *f) {
                 ncal++;
             }
         }
-        /* keep 16-byte stack alignment after odd number of callee pushes */
+        //keep 16-byte stack alignment after odd number of callee pushes
+
         if (ncal & 1)
             emitf(out, "    sub rsp, 8");
     }
@@ -268,7 +278,7 @@ static void emit_func(FILE *out, IrFunc *f) {
     for (int i = 0; i < f->n_params && i < 6; i++) {
         emitf(out, "    mov [rbp%d], %s", slot_off(i), arg_regs[i]);
     }
-        // stack args: arg7 at [rbp+16], arg8 at [rbp+24], ...
+        //stack args: arg7 at [rbp+16], arg8 at [rbp+24], ...
     for (int i = 6; i < f->n_params; i++) {
         emitf(out, "    mov rax, [rbp+%d]", 16 + (i - 6) * 8);
         emitf(out, "    mov [rbp%d], rax", slot_off(i));
@@ -336,7 +346,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                     KILL_IMM(in->dst);
                     rax_v = -1;
                 } else if (in->name && strcmp(in->name, "__load_sret") == 0 && in->dst >= 0) {
-                                        // imm = field index >= 2
+                                        //imm = field index >= 2
                     emitf(out, "    mov rax, [rel __rmox_sret + %d]", (int)in->imm * 8);
                     emitf(out, "    mov [rbp%d], rax", slot_off(in->dst));
                     if (ra && in->dst < f->n_vregs && ra[in->dst] >= 0)
@@ -347,7 +357,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                     emitf(out, "    mov rax, [rbp%d]", slot_off(in->a));
                     emitf(out, "    mov [rel __rmox_sret + %d], rax", (int)in->imm * 8);
                 } else if (in->name && in->name[0] == '!') {
-                    emitf(out, "    %s", in->name + 1); // raw inline asm
+                    emitf(out, "    %s", in->name + 1); //raw inline asm
                 } else if (in->name) {
                     emitf(out, "    ; %s", in->name);
                 }
@@ -596,7 +606,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                         else
                             ra_load(out, ra, arg_buf[a], regs[a]);
                     }
-                                        // System V: args 7+ on stack, right-to-left, 16-byte aligned
+                                        //System V: args 7+ on stack, right-to-left, 16-byte aligned
                     if (arg_n > 6) {
                         int extra = arg_n - 6;
                         int bytes = extra * 8;
@@ -742,7 +752,7 @@ static void emit_func(FILE *out, IrFunc *f) {
                 for (int yi = 0; yi < f->yield_count; yi++) {
                     if (f->yield_labels[yi] == resume) { yidx = yi + 1; break; }
                 }
-                emitf(out, "    ; --- yield → resume .L%d (state=%d) ---", resume, yidx);
+                emitf(out, "    ; --- yield -> resume .L%d (state=%d) ---", resume, yidx);
                 for (int v = 0; v < f->n_vregs; v++) {
                     emitf(out, "    mov rax, [rbp%d]", slot_off(v));
                     emitf(out, "    mov [rel gen_%s_save + %d], rax", f->name, v * 8);
@@ -815,7 +825,8 @@ static void emit_func(FILE *out, IrFunc *f) {
                         emitf(out, "    movzx rax, al");
                         break;
                     case IR_FCMPLT:
-                        /* true only if ordered and below (not NaN) */
+                        //true only if ordered and below (not NaN)
+
                         emitf(out, "    ucomiss xmm0, xmm1");
                         emitf(out, "    setb al");
                         emitf(out, "    setnp ah");
@@ -1098,9 +1109,62 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "    pop rbp");
     emitf(out, "    ret");
 
+    // managed strings: str_concat(a,b) -> new buffer a+b, rotating 16x1KB pool
+    emitf(out, "str_concat:");
+    emitf(out, "    push rbp");
+    emitf(out, "    mov rbp, rsp");
+    emitf(out, "    push rbx");
+    emitf(out, "    push r12");
+    emitf(out, "    push r13");
+    emitf(out, "    mov r12, rdi");
+    emitf(out, "    mov r13, rsi");
+    emitf(out, "    mov rax, [rel __rmox_cat_i]");
+    emitf(out, "    mov rcx, rax");
+    emitf(out, "    inc rax");
+    emitf(out, "    and rax, 15");
+    emitf(out, "    mov [rel __rmox_cat_i], rax");
+    emitf(out, "    imul rcx, 1024");
+    emitf(out, "    lea rbx, [rel __rmox_catbufs]");
+    emitf(out, "    add rbx, rcx");
+    emitf(out, "    mov rdi, rbx");
+    emitf(out, "    mov rsi, r12");
+    emitf(out, "    test rsi, rsi");
+    emitf(out, "    jz .sc_aempty");
+    emitf(out, ".sc_copya:");
+    emitf(out, "    mov al, [rsi]");
+    emitf(out, "    mov [rdi], al");
+    emitf(out, "    inc rsi");
+    emitf(out, "    inc rdi");
+    emitf(out, "    test al, al");
+    emitf(out, "    jnz .sc_copya");
+    emitf(out, "    dec rdi");
+    emitf(out, "    jmp .sc_b");
+    emitf(out, ".sc_aempty:");
+    emitf(out, "    mov byte [rdi], 0");
+    emitf(out, ".sc_b:");
+    emitf(out, "    mov rsi, r13");
+    emitf(out, "    test rsi, rsi");
+    emitf(out, "    jz .sc_done");
+    emitf(out, ".sc_copyb:");
+    emitf(out, "    mov al, [rsi]");
+    emitf(out, "    mov [rdi], al");
+    emitf(out, "    inc rsi");
+    emitf(out, "    inc rdi");
+    emitf(out, "    test al, al");
+    emitf(out, "    jnz .sc_copyb");
+    emitf(out, ".sc_done:");
+    emitf(out, "    mov rax, rbx");
+    emitf(out, "    pop r13");
+    emitf(out, "    pop r12");
+    emitf(out, "    pop rbx");
+    emitf(out, "    mov rsp, rbp");
+    emitf(out, "    pop rbp");
+    emitf(out, "    ret");
+
+
 
     emitf(out, "__rmox_strbuf_ptr:");
-        // rotate among 8 * 256-byte buffers to avoid aliasing
+        //rotate among 8 * 256-byte buffers to avoid aliasing
     emitf(out, "    mov rax, [rel __rmox_strbuf_i]");
     emitf(out, "    mov rcx, rax");
     emitf(out, "    inc rax");
@@ -1450,7 +1514,7 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "section .rodata");
     emitf(out, "__rmox_bounds_msg: db \"array index out of bounds\", 10, 0");
     emitf(out, "__rmox_div0_msg: db \"division by zero\", 10, 0");
-        // float nan/inf labels live in float_emit_rodata (rmox_float.c)
+        //float nan/inf labels live in float_emit_rodata (rmox_float.c)
     float_emit_rodata(out);
 
 
@@ -1458,6 +1522,8 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "__rmox_strbuf: resb 256");
     emitf(out, "__rmox_strbufs: resb %d", 256 * 8);
     emitf(out, "__rmox_strbuf_i: resq 1");
+    emitf(out, "__rmox_catbufs: resb %d", 1024 * 16);
+    emitf(out, "__rmox_cat_i: resq 1");
     emitf(out, "__rmox_sret: resq 16");
     emitf(out, "__rmox_seed: resq 1");
     emitf(out, "__rmox_task_n: resq 1");
