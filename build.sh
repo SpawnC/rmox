@@ -23,6 +23,7 @@ SRC=(
 )
 "${CC:-gcc}" -Wall -Wextra -std=c11 -Wno-format-truncation -O2 \
   -I src -I src/runtime -I src/backend -I "$CUTE/include" -I "$CUTE/include/cute" \
+  -DRMOX_RT_PATH="\"$ROOT/$CUTE/runtime/rmox_rt.c\"" \
   -o "$OUT" "${SRC[@]}"
 echo "built $OUT"
 "$OUT" --version
