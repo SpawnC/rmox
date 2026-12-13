@@ -8,6 +8,10 @@
 #include <unistd.h>
 #include <sys/wait.h>
 
+#ifndef RMOX_RT_PATH
+#define RMOX_RT_PATH "src/backend/cute/runtime/rmox_rt.c"
+#endif
+
 
 void *xmalloc(size_t size) {
     void *p = malloc(size);
@@ -640,7 +644,10 @@ int main(int argc, char **argv) {
         //link with ld
         {
             char cmd[2048];
-            snprintf(cmd, sizeof cmd, "gcc -o %s %s", output, obj_path);
+            const char *rt = getenv("RMOX_RT");
+            if (!rt || !*rt) rt = RMOX_RT_PATH;
+            snprintf(cmd, sizeof cmd, "gcc -Wl,-z,noexecstack -o '%s' '%s' '%s'",
+                     output, obj_path, rt);
             int st = system(cmd);
             if (st != 0) {
                 fprintf(stderr, "rmoxc: -native: ld failed for %s\n", obj_path);
