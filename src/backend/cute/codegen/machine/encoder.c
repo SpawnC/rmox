@@ -1,4 +1,9 @@
 //encoder.c
+
+//
+// Role: encode NcgInst into raw x86-64 bytes.
+// Handles REX, ModRM, immediates, and PC-relative call/jmp placeholders.
+//
 #include <stdio.h>
 #include <string.h>
 #include "../../include/cute/machine.h"
@@ -208,6 +213,10 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
         case NCG_OP_JG_REL:
             emit_jcc(b, 0xF, 0);
             break;
+        case NCG_OP_JP_REL:
+            ncg_buf_u8(b, 0x0F); ncg_buf_u8(b, 0x8A); ncg_buf_i32(b, 0); break;
+        case NCG_OP_JNP_REL:
+            ncg_buf_u8(b, 0x0F); ncg_buf_u8(b, 0x8B); ncg_buf_i32(b, 0); break;
         case NCG_OP_JB_REL:
             ncg_buf_u8(b, 0x0F); ncg_buf_u8(b, 0x82); ncg_buf_i32(b, 0); break;
         case NCG_OP_JBE_REL:
