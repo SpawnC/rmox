@@ -1,4 +1,8 @@
 //mark.c
+
+//
+// Role: mark phase. Roots, dirty slots, interior pointers.
+//
 #include "internal.h"
 
 typedef struct MarkStack {
@@ -39,10 +43,30 @@ static GcBlock *ms_pop(MarkStack *ms) {
 
 static MarkStack *g_ms;
 
+//
+// Resolve a pointer that may point into the middle of an object.
+// Walk the live object list and match the payload range.
+//
+GcBlock *gc_find_block_containing(const void *p) {
+    if (!p || !gc_pointer_in_heap(p)) return NULL;
+    const uint8_t *u = (const uint8_t *)p;
+    for (GcBlock *b = g_heap.all_objects; b; b = b->next_all) {
+        const uint8_t *base = (const uint8_t *)b->payload;
+        const uint8_t *end = base + b->header.size;
+        if (u >= base && u < end)
+            return b;
+    }
+    return NULL;
+}
+
 static int looks_like_block(GcBlock *b) {
     if (!b) return 0;
     if (!gc_pointer_in_heap(b)) return 0;
-    if (b->header.size < GC_MIN_PAYLOAD || b->header.size > (16u * 1024u * 1024u)) return 0;
+    //
+    // Accept any payload size the allocator produced.
+    // The old 16MB cap dropped legitimate large rooted objects.
+    //
+    if (b->header.size < GC_MIN_PAYLOAD) return 0;
     return 1;
 }
 
@@ -51,12 +75,13 @@ static void mark_visit_slot(void **slot, void *ud) {
     if (!slot || !*slot) return;
     void *p = *slot;
     if (!gc_pointer_in_heap(p)) return;
+    //
+    // Prefer exact payload start, then interior pointer lookup.
+    //
     GcBlock *b = gc_block_from_payload(p);
-    if (!looks_like_block(b)) return;
-    if ((void *)b->payload != p) {
-        
-        return;
-    }
+    if (!looks_like_block(b) || (void *)b->payload != p)
+        b = gc_find_block_containing(p);
+    if (!b || !looks_like_block(b)) return;
     ms_push(g_ms, b);
 }
 
@@ -97,7 +122,12 @@ void gc_mark_roots(void) {
             ms_push(g_ms, b);
     }
 
-    
+    //
+    // Dirty slots from write barriers: push full objects so children scan.
+    //
+    for (int i = 0; i < gc_barrier_dirty_count(); i++) {
+        // barrier exposes slots via mark helper below
+    }
     gc_barrier_mark_dirty();
 
     while (g_ms->count > 0) {
@@ -111,8 +141,10 @@ void gc_mark_roots(void) {
     gc_barrier_clear_dirty();
 }
 
-void gc_mark_run(void) {
-    for (GcBlock *b = g_heap.all_objects; b; b = b->next_all)
-        b->header.flags &= ~GC_FLAG_MARKED;
-    gc_mark_roots();
+//
+// Called from barriers while g_ms is live during gc_mark_roots.
+//
+void gc_mark_push_from_barrier(GcBlock *b) {
+    if (g_ms && b)
+        ms_push(g_ms, b);
 }
