@@ -86,6 +86,8 @@ GcBlock *gc_heap_alloc_block(size_t payload);
 void gc_heap_link_object(GcBlock *b);
 void gc_heap_unlink_and_free(GcBlock *b);
 GcBlock *gc_block_from_payload(void *payload);
+GcBlock *gc_find_block_containing(const void *p);
+void gc_mark_push_from_barrier(GcBlock *b);
 int gc_pointer_in_heap(const void *p);
 int gc_heap_validate(void);
 
