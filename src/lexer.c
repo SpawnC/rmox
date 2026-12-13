@@ -1,6 +1,12 @@
 //lexer.c
+
+//
+// Role: source text to token stream.
+// Handles identifiers, numbers, strings, operators, and line tracking.
+//
 #include "compiler.h"
 #include <errno.h>
+
 
 typedef struct { const char *name; TokenType type; } Keyword;
 
