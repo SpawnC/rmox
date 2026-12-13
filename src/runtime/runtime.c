@@ -1,4 +1,9 @@
 //runtime.c
+
+//
+// Role: host-side runtime used by some tool paths and tests.
+// Print, input, and raw allocation helpers (C implementation).
+//
 #include "runtime.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +33,8 @@ void rmx_printf(const char *fmt, ...) {
     va_end(ap);
 }
 
-/* read full line; if longer than one fgets chunk, keep reading and discard rest of line into result growth */
+//read full line; if longer than one fgets chunk, keep reading and discard rest of line into result growth
+
 rmx_string rmx_input(rmx_string prompt) {
     if (prompt) fputs(prompt, stdout);
     fflush(stdout);
@@ -56,7 +62,8 @@ rmx_string rmx_input(rmx_string prompt) {
             if (len > 0 && res[len - 1] == '\r') res[--len] = 0;
             break;
         }
-        /* line not finished — continue reading into grown buffer */
+        //line not finished - continue reading into grown buffer
+
     }
     return res;
 }
@@ -79,7 +86,8 @@ void* rmx_raw_realloc(void *ptr, size_t new_size) {
 
 void* rmx_add(void *ptr, rmx_int offset, size_t elem_size) {
     if (!ptr) return NULL;
-    /* unsigned mul to avoid signed overflow UB */
+    //unsigned mul to avoid signed overflow UB
+
     uint64_t off = (uint64_t)(int64_t)offset;
     uint64_t es = (uint64_t)elem_size;
     uint64_t bytes = off * es;
@@ -96,9 +104,11 @@ rmx_int rmx_system(rmx_string cmd) {
 
 rmx_int rmx_rand(rmx_int max) {
     if (max <= 0) return 0;
-    /* use 64-bit safe modulo */
+    //use 64-bit safe modulo
+
     if (max > (rmx_int)INT_MAX) {
-        /* fall back to rejection sampling on full rand range */
+        //fall back to rejection sampling on full rand range
+
         uint64_t m = (uint64_t)max;
         uint64_t x = ((uint64_t)rand() << 31) ^ (uint64_t)rand();
         return (rmx_int)(x % m);
