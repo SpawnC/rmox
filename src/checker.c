@@ -1,7 +1,15 @@
-//rMox checker
+//checker.c
+
+//
+// Role: light structural checks before full semantic analysis.
+// Ensures a main function exists and walks the AST for basic shape errors.
+//
 #include "compiler.h"
 static bool has_main = false;
 static void check_node(Compiler *c, AstNode *node) {
+    //
+    // Recurse through the tree. Flag when we see a function named main.
+    //
     if (!node) return;
     switch (node->kind) {
         case AST_FUNC_DECL:
