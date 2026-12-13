@@ -1,4 +1,8 @@
 //peephole.c
+
+//
+// Role: local instruction peephole on the native inst stream.
+//
 #include "../../include/cute/machine.h"
 #include <string.h>
 
