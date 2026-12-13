@@ -1,4 +1,9 @@
 //elf_writer.c
+
+//
+// Role: write NcgObject as ELF64 relocatable (.o).
+// Sections: .text .data .rodata .bss .rela.text .note.GNU-stack
+//
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
@@ -110,6 +115,28 @@ void ncg_object_free(NcgObject *obj) {
 
 int ncg_object_add_symbol(NcgObject *obj, const char *name, NcgSymBind bind, NcgSecKind sec, size_t value, size_t size) {
     if (!obj || !name) return -1;
+    //
+    // If this name was introduced as EXTERN (forward call) and we now
+    // define it as GLOBAL, upgrade the existing entry instead of
+    // emitting both UND and GLOBAL for the same symbol.
+    //
+    for (int i = 0; i < obj->symbol_count; i++) {
+        if (!obj->symbols[i].name || strcmp(obj->symbols[i].name, name) != 0)
+            continue;
+        if (obj->symbols[i].bind == NCG_SYM_EXTERN && bind == NCG_SYM_GLOBAL) {
+            obj->symbols[i].bind = NCG_SYM_GLOBAL;
+            obj->symbols[i].sec = sec;
+            obj->symbols[i].value = value;
+            obj->symbols[i].size = size;
+            return i;
+        }
+        if (obj->symbols[i].bind == bind) {
+            obj->symbols[i].sec = sec;
+            obj->symbols[i].value = value;
+            obj->symbols[i].size = size;
+            return i;
+        }
+    }
     if (obj->symbol_count >= obj->symbol_cap) {
         int ncap = obj->symbol_cap ? obj->symbol_cap * 2 : 16;
         NcgSymbol *n = (NcgSymbol *)realloc(obj->symbols, sizeof(NcgSymbol) * (size_t)ncap);
@@ -170,6 +197,7 @@ int ncg_object_write_elf(const NcgObject *obj, const char *path) {
     uint32_t name_data = strtab_add(&shstr, ".data");
     uint32_t name_rodata = strtab_add(&shstr, ".rodata");
     uint32_t name_bss = strtab_add(&shstr, ".bss");
+    uint32_t name_note = strtab_add(&shstr, ".note.GNU-stack");
     uint32_t name_symtab = strtab_add(&shstr, ".symtab");
     uint32_t name_strtab = strtab_add(&shstr, ".strtab");
     uint32_t name_shstrtab = strtab_add(&shstr, ".shstrtab");
@@ -182,7 +210,7 @@ int ncg_object_write_elf(const NcgObject *obj, const char *path) {
         name_offs[i] = strtab_add(&strtab, obj->symbols[i].name ? obj->symbols[i].name : "");
     }
 
-    enum { SH_NULL=0, SH_TEXT, SH_DATA, SH_RODATA, SH_BSS, SH_RELA, SH_SYMTAB, SH_STRTAB, SH_SHSTR, SH_COUNT };
+    enum { SH_NULL=0, SH_TEXT, SH_DATA, SH_RODATA, SH_BSS, SH_RELA, SH_SYMTAB, SH_STRTAB, SH_SHSTR, SH_NOTE, SH_COUNT };
 
     Elf64_Ehdr eh;
     memset(&eh, 0, sizeof(eh));
@@ -318,6 +346,17 @@ int ncg_object_write_elf(const NcgObject *obj, const char *path) {
     sh[SH_SHSTR].sh_offset = off_shstr;
     sh[SH_SHSTR].sh_size = shstr.len;
     sh[SH_SHSTR].sh_addralign = 1;
+
+    //
+    // Empty .note.GNU-stack marks the object as not requiring an
+    // executable stack (linker warning otherwise).
+    //
+    sh[SH_NOTE].sh_name = name_note;
+    sh[SH_NOTE].sh_type = SHT_PROGBITS;
+    sh[SH_NOTE].sh_flags = 0;
+    sh[SH_NOTE].sh_offset = 0;
+    sh[SH_NOTE].sh_size = 0;
+    sh[SH_NOTE].sh_addralign = 1;
 
     fwrite(sh, 1, sizeof(sh), f);
     fclose(f);
