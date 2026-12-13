@@ -1,4 +1,9 @@
 //parser.c
+
+//
+// Role: recursive-descent parser.
+// Builds the AST from the lexer token stream for the full language grammar.
+//
 #include "compiler.h"
 #include <stdarg.h>
 
