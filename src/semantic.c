@@ -1,4 +1,10 @@
 //semantic.c
+
+//
+// Role: types, symbols, and name resolution.
+// Builds the symbol table, checks call arity/types, GC function policy,
+// and rejects moral-error identifiers such as NULL.
+//
 #include "compiler.h"
 
 
@@ -382,7 +388,7 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                 return node->type;
             }
 
-            /* managed strings: string + string -> string (concat) */
+            // managed strings: string + string -> string (concat)
             if (node->as.binary.op == TOK_PLUS &&
                 lt && rt && lt->kind == TYPE_STRING && rt->kind == TYPE_STRING) {
                 node->type = type_new(TYPE_STRING);
