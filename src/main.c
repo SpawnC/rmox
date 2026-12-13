@@ -1,4 +1,9 @@
 //main.c
+
+//
+// Role: compiler driver.
+// Parses flags, runs lexer/parser/checker/semantic/IR, then NASM or -native.
+//
 #define _POSIX_C_SOURCE 200809L
 #include "compiler.h"
 #include <stdio.h>
@@ -7,10 +12,6 @@
 #include <stdarg.h>
 #include <unistd.h>
 #include <sys/wait.h>
-
-#ifndef RMOX_RT_PATH
-#define RMOX_RT_PATH "src/backend/cute/runtime/rmox_rt.c"
-#endif
 
 
 void *xmalloc(size_t size) {
@@ -509,6 +510,40 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
     return 1;
 }
 
+static char g_native_rt_path[1024];
+
+static const char *find_native_rt(const char *argv0) {
+    const char *env = getenv("RMOX_RT");
+    if (env && access(env, R_OK) == 0) return env;
+    static const char *rel[] = {
+        "src/backend/cute/runtime/rmox_rt.c",
+        "backend/cute/runtime/rmox_rt.c",
+        "runtime/rmox_rt.c",
+        NULL
+    };
+    for (int i = 0; rel[i]; i++) {
+        if (access(rel[i], R_OK) == 0) return rel[i];
+    }
+    //
+    // Search next to the rmoxc binary: <bindir>/../src/backend/cute/runtime/rmox_rt.c
+    //
+    if (argv0) {
+        char dir[512];
+        snprintf(dir, sizeof dir, "%s", argv0);
+        char *slash = strrchr(dir, '/');
+        if (slash) {
+            *slash = 0;
+            snprintf(g_native_rt_path, sizeof g_native_rt_path,
+                     "%s/../src/backend/cute/runtime/rmox_rt.c", dir);
+            if (access(g_native_rt_path, R_OK) == 0) return g_native_rt_path;
+            snprintf(g_native_rt_path, sizeof g_native_rt_path,
+                     "%s/src/backend/cute/runtime/rmox_rt.c", dir);
+            if (access(g_native_rt_path, R_OK) == 0) return g_native_rt_path;
+        }
+    }
+    return "src/backend/cute/runtime/rmox_rt.c";
+}
+
 int main(int argc, char **argv) {
     const char *input  = NULL;
     const char *output = NULL;
@@ -530,7 +565,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "-native") == 0) {
             native_backend = 1;
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
-            printf("rmoxc %s (2.0 IR+NASM default, -native experimental)\n", RMOX_VERSION_STRING);
+            printf("rmoxc %s (2.1 IR+NASM default, -native, rmh)\n", RMOX_VERSION_STRING);
             return 0;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
@@ -644,10 +679,11 @@ int main(int argc, char **argv) {
         //link with ld
         {
             char cmd[2048];
-            const char *rt = getenv("RMOX_RT");
-            if (!rt || !*rt) rt = RMOX_RT_PATH;
-            snprintf(cmd, sizeof cmd, "gcc -Wl,-z,noexecstack -o '%s' '%s' '%s'",
-                     output, obj_path, rt);
+            {
+                const char *rt = find_native_rt(argv[0]);
+                snprintf(cmd, sizeof cmd, "gcc -no-pie -o %s %s %s", output, obj_path, rt);
+            }
+
             int st = system(cmd);
             if (st != 0) {
                 fprintf(stderr, "rmoxc: -native: ld failed for %s\n", obj_path);
