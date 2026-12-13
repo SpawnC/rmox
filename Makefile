@@ -99,25 +99,30 @@ GC_SRC = \
 
 .PHONY: all clean test dist fast release gc-test cute-test help
 
-all: rmoxc
+RT_OBJ = src/backend/cute/runtime/rmox_rt.o
+
+all: rmoxc $(RT_OBJ)
+
+src/main.o: CFLAGS += -DRMOX_RT_PATH='"$(CURDIR)/$(RT_OBJ)"'
 
 help:
 	@echo "targets: all | fast | release | test | gc-test | cute-test | clean | dist"
 	@echo "rmoxc links only SRC above; cute/codegen and cute/gc are experimental"
 
-rmoxc: $(OBJ)
+rmoxc: $(OBJ) | $(RT_OBJ)
 	$(CC) $(CFLAGS) -o $@ $(OBJ) $(LDFLAGS)
 
 fast:
 	$(MAKE) -j$$(nproc 2>/dev/null || echo 4) CFLAGS="$(CFLAGS_COMMON) -O0" rmoxc
 
 release:
-	$(MAKE) -j$$(nproc 2>/dev/null || echo 4) CFLAGS="$(CFLAGS_COMMON) -O2" clean rmoxc
+	$(MAKE) -j$$(nproc 2>/dev/null || echo 4) CFLAGS="$(CFLAGS_COMMON) -O2" clean all
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # header deps (coarse but enough)
+$(filter src/backend/cute/% src/backend/ncg_native.o,$(OBJ)): $(wildcard src/backend/cute/include/cute/*.h)
 src/main.o src/lexer.o src/parser.o src/checker.o src/semantic.o src/rmox_float.o: src/compiler.h
 src/backend/ir.o src/backend/lower_expr.o src/backend/lower_stmt.o src/backend/emit.o src/backend/opt.o: \
 	src/compiler.h src/ir.h src/backend/priv.h
@@ -138,7 +143,7 @@ cute-test:
 	/tmp/ncg_lower_test
 
 clean:
-	rm -f $(OBJ) rmoxc a.out a.out.asm
+	rm -f $(OBJ) $(RT_OBJ) rmoxc a.out a.out.asm
 	rm -f src/*.o src/runtime/*.o src/backend/*.o
 	rm -f src/backend/cute/gc/*.o /tmp/gc_selftest
 
