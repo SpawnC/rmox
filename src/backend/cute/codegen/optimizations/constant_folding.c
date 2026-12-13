@@ -1,4 +1,8 @@
 //constant_folding.c
+
+//
+// Role: fold MOV imm + arithmetic where both operands are known.
+//
 #include "../../include/cute/machine.h"
 #include <string.h>
 
