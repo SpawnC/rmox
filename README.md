@@ -141,6 +141,11 @@ tools/rmh/           package helper
 
 Next: **2.3** native parity polish and expanded docs.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).  
+Issues use templates under [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/).
+
 ## License
 
 See repository license file.
