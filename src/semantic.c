@@ -1003,10 +1003,13 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     symtab_insert(c, &c->symbols, "abs",    SYM_FUNC, fn_int, NULL);
     symtab_insert(c, &c->symbols, "min",    SYM_FUNC, fn_int, NULL);
     symtab_insert(c, &c->symbols, "max",    SYM_FUNC, fn_int, NULL);
+    symtab_insert(c, &c->symbols, "clamp",  SYM_FUNC, fn_int, NULL);
+    symtab_insert(c, &c->symbols, "sign",   SYM_FUNC, fn_int, NULL);
     symtab_insert(c, &c->symbols, "len",    SYM_FUNC, fn_int, NULL);
     {
         Type *fn_void = type_new(TYPE_FUNC);
         fn_void->return_type = type_new(TYPE_VOID);
+        symtab_insert(c, &c->symbols, "assert", SYM_FUNC, fn_void, NULL);
         symtab_insert(c, &c->symbols, "strcpy", SYM_FUNC, fn_void, NULL);
         symtab_insert(c, &c->symbols, "strcat", SYM_FUNC, fn_void, NULL);
         Type *fn_sb = type_new(TYPE_FUNC);
