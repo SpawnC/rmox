@@ -1025,6 +1025,52 @@ bool ir_emit(Compiler *c, IrModule *mod, const char *out_path) {
     emitf(out, "    syscall");
 
 
+    //
+    // 2.2 stdlib helpers
+    //
+    emitf(out, "min:");
+    emitf(out, "    push rbp");
+    emitf(out, "    mov rbp, rsp");
+    emitf(out, "    mov rax, rdi");
+    emitf(out, "    cmp rax, rsi");
+    emitf(out, "    jle .min_done");
+    emitf(out, "    mov rax, rsi");
+    emitf(out, ".min_done:");
+    emitf(out, "    mov rsp, rbp");
+    emitf(out, "    pop rbp");
+    emitf(out, "    ret");
+
+    emitf(out, "max:");
+    emitf(out, "    push rbp");
+    emitf(out, "    mov rbp, rsp");
+    emitf(out, "    mov rax, rdi");
+    emitf(out, "    cmp rax, rsi");
+    emitf(out, "    jge .max_done");
+    emitf(out, "    mov rax, rsi");
+    emitf(out, ".max_done:");
+    emitf(out, "    mov rsp, rbp");
+    emitf(out, "    pop rbp");
+    emitf(out, "    ret");
+
+    emitf(out, "assert:");
+    emitf(out, "    push rbp");
+    emitf(out, "    mov rbp, rsp");
+    emitf(out, "    test rdi, rdi");
+    emitf(out, "    jnz .assert_ok");
+    emitf(out, "    mov rax, 1");
+    emitf(out, "    mov rdi, 2");
+    emitf(out, "    lea rsi, [rel __rmox_assert_msg]");
+    emitf(out, "    mov rdx, 15");
+    emitf(out, "    syscall");
+    emitf(out, "    mov rax, 60");
+    emitf(out, "    mov rdi, 1");
+    emitf(out, "    syscall");
+    emitf(out, ".assert_ok:");
+    emitf(out, "    xor rax, rax");
+    emitf(out, "    mov rsp, rbp");
+    emitf(out, "    pop rbp");
+    emitf(out, "    ret");
+
     emitf(out, "strlen:");
     emitf(out, "    push rbp");
     emitf(out, "    mov rbp, rsp");
