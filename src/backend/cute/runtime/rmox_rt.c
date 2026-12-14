@@ -208,3 +208,14 @@ char *str_concat(const char *a, const char *b) {
     dst[n] = 0;
     return dst;
 }
+
+
+long min(long a, long b) { return a < b ? a : b; }
+long max(long a, long b) { return a > b ? a : b; }
+void assert(long cond) {
+    if (!cond) {
+        const char *m = "assert failed\n";
+        write(2, m, 14);
+        _exit(1);
+    }
+}
