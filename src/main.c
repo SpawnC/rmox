@@ -458,6 +458,77 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
             snprintf(libdir, sizeof libdir, "%s/lib", dir);
             path_join(candidates[nc++], sizeof candidates[0], libdir, rel);
         }
+        //
+        // 2.2 package paths: deps/ next to the importer and cwd.
+        // import "util" tries deps/util.rmx, deps/util/src/main.rmx, etc.
+        //
+        path_join(candidates[nc++], sizeof candidates[0], "deps", rel);
+        {
+            char depdir[600];
+            snprintf(depdir, sizeof depdir, "%s/deps", dir);
+            path_join(candidates[nc++], sizeof candidates[0], depdir, rel);
+        }
+        {
+            // strip .rmx for package-dir layout
+            char base[512];
+            snprintf(base, sizeof base, "%s", rel);
+            char *dot = strrchr(base, '.');
+            if (dot && strcmp(dot, ".rmx") == 0) *dot = 0;
+            char pkg[700];
+            snprintf(pkg, sizeof pkg, "deps/%s/src/main.rmx", base);
+            if (nc < 60) snprintf(candidates[nc++], sizeof candidates[0], "%s", pkg);
+            snprintf(pkg, sizeof pkg, "%s/deps/%s/src/main.rmx", dir, base);
+            if (nc < 60) snprintf(candidates[nc++], sizeof candidates[0], "%s", pkg);
+            snprintf(pkg, sizeof pkg, "deps/%s/%s.rmx", base, base);
+            if (nc < 60) snprintf(candidates[nc++], sizeof candidates[0], "%s", pkg);
+        }
+        {
+            // RMOX_DEPS=path:path like RMOX_PATH
+            const char *dpath = getenv("RMOX_DEPS");
+            if (dpath && dpath[0]) {
+                char buf[2048];
+                snprintf(buf, sizeof buf, "%s", dpath);
+                char *p = buf;
+                while (p && *p && nc < 60) {
+                    char *colon = strchr(p, ':');
+                    if (colon) *colon = '\0';
+                    if (p[0])
+                        path_join(candidates[nc++], sizeof candidates[0], p, rel);
+                    p = colon ? colon + 1 : NULL;
+                }
+            }
+        }
+        //
+        // Paths listed in local rmox.toml [deps] path = "..."
+        //
+        {
+            FILE *tf = fopen("rmox.toml", "r");
+            if (!tf) {
+                char tpath[600];
+                snprintf(tpath, sizeof tpath, "%s/rmox.toml", dir);
+                tf = fopen(tpath, "r");
+            }
+            if (tf) {
+                char line[512];
+                while (fgets(line, sizeof line, tf) && nc < 60) {
+                    char *pk = strstr(line, "path");
+                    if (!pk) continue;
+                    char *eq = strchr(pk, '=');
+                    if (!eq) continue;
+                    eq++;
+                    while (*eq == ' ' || *eq == '\t') eq++;
+                    if (*eq == '"' || *eq == '\'') eq++;
+                    char val[400];
+                    size_t vi = 0;
+                    while (*eq && *eq != '"' && *eq != '\'' && *eq != '\n' && *eq != ' ' && vi + 1 < sizeof val)
+                        val[vi++] = *eq++;
+                    val[vi] = 0;
+                    if (val[0])
+                        path_join(candidates[nc++], sizeof candidates[0], val, rel);
+                }
+                fclose(tf);
+            }
+        }
 
         char full[1024];
         full[0] = '\0';
@@ -565,7 +636,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "-native") == 0) {
             native_backend = 1;
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
-            printf("rmoxc %s (2.1 IR+NASM default, -native, rmh)\n", RMOX_VERSION_STRING);
+            printf("rmoxc %s (2.2 IR+NASM default, -native, deps, rmh)\n", RMOX_VERSION_STRING);
             return 0;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
