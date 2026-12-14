@@ -1,0 +1,57 @@
+name: Bug report
+description: Something does not compile, link, or run as expected
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Include a minimal `.rmx` snippet when you can.
+  - type: input
+    id: version
+    attributes:
+      label: Compiler version
+      description: Output of `./rmoxc -v`
+      placeholder: "rmoxc 2.2 ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend
+      options:
+        - NASM (default)
+        - native (-native)
+        - Both / unsure
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Smallest program or steps that show the bug
+      render: rmox
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Compiler errors, wrong output, segfault, exit code
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: OS, gcc/clang version, NASM version
+      placeholder: |
+        Linux x86-64
+        gcc ...
+        nasm ...
