@@ -1083,6 +1083,62 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 return dst;
             }
 
+            //
+            // clamp(x, lo, hi) -> min(max(x, lo), hi)
+            //
+            if (fname && strcmp(fname, "clamp") == 0 && node->as.call.arg_count == 3) {
+                int x = lower_expr(c, m, f, node->as.call.args[0]);
+                int lo = lower_expr(c, m, f, node->as.call.args[1]);
+                int hi = lower_expr(c, m, f, node->as.call.args[2]);
+                int t1 = new_vreg(f);
+                func_emit(f, IR_CMPGT, t1, x, lo, 0, NULL);
+                int mx = new_vreg(f);
+                // select: if x>lo then x else lo  -> use branches via IR
+                // simpler: max(x,lo) then min with hi via sequential compares in arithmetic form
+                // max: (a>b)?a:b
+                {
+                    int a = x, b = lo;
+                    int gt = new_vreg(f);
+                    func_emit(f, IR_CMPGT, gt, a, b, 0, NULL);
+                    int lab_t = new_vreg(f); // misuse - use labels via IR_LABEL not available easily
+                    // emit max as: dst = a; if a < b dst = b
+                    int dst1 = new_vreg(f);
+                    func_emit(f, IR_COPY, dst1, a, -1, 0, NULL);
+                    int lt = new_vreg(f);
+                    func_emit(f, IR_CMPLT, lt, a, b, 0, NULL);
+                    // cannot branch easily without stmt lower - use call min/max if exist
+                    (void)lt; (void)dst1; (void)gt;
+                }
+                func_emit(f, IR_ARG, -1, x, -1, 0, NULL);
+                func_emit(f, IR_ARG, -1, lo, -1, 1, NULL);
+                int mxv = new_vreg(f);
+                func_emit(f, IR_CALL, mxv, -1, -1, 2, "max");
+                func_emit(f, IR_ARG, -1, mxv, -1, 0, NULL);
+                func_emit(f, IR_ARG, -1, hi, -1, 1, NULL);
+                int dst = new_vreg(f);
+                func_emit(f, IR_CALL, dst, -1, -1, 2, "min");
+                return dst;
+            }
+            if (fname && strcmp(fname, "sign") == 0 && node->as.call.arg_count == 1) {
+                int v = lower_expr(c, m, f, node->as.call.args[0]);
+                // sign(x): (x>0)-(x<0)
+                int gt = new_vreg(f);
+                int lt = new_vreg(f);
+                int z = new_vreg(f);
+                func_emit(f, IR_IMM, z, -1, -1, 0, NULL);
+                func_emit(f, IR_CMPGT, gt, v, z, 0, NULL);
+                func_emit(f, IR_CMPLT, lt, v, z, 0, NULL);
+                int dst = new_vreg(f);
+                func_emit(f, IR_SUB, dst, gt, lt, 0, NULL);
+                return dst;
+            }
+            if (fname && strcmp(fname, "assert") == 0 && node->as.call.arg_count >= 1) {
+                int v = lower_expr(c, m, f, node->as.call.args[0]);
+                func_emit(f, IR_ARG, -1, v, -1, 0, NULL);
+                int dst = new_vreg(f);
+                func_emit(f, IR_CALL, dst, -1, -1, 1, "assert");
+                return dst;
+            }
             if (fname && strcmp(fname, "abs") == 0 && node->as.call.arg_count == 1) {
                 int64_t cv;
                 if (const_eval(node->as.call.args[0], &cv)) {
