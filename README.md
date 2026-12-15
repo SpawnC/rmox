@@ -78,7 +78,7 @@ Full syntax, types, control flow, modules, and stdlib:
 - **[Language guide](docs/LanguageGuide.md)**
 - **[Architecture](docs/architecture.md)**
 
-## Packages (2.2)
+## Packages
 
 ```bash
 # layout
@@ -92,7 +92,7 @@ Search order includes the importer directory, `RMOX_PATH`, `lib/`, `deps/`, `RMO
 export RMOX_DEPS=/path/to/extra/packages
 ```
 
-## rmh (2.1+)
+## rmh
 
 ```bash
 sh tools/rmh/rmh.sh init myapp
@@ -116,7 +116,7 @@ export RMOX_RT=/path/to/rmox/src/backend/cute/runtime/rmox_rt.c
 | `-run` | compile, link, execute |
 | `-S` | emit NASM only |
 | `-c` | object only (native path) |
-| `-native` | experimental ELF backend |
+| `-native` | ELF backend without NASM (see docs/NATIVE.md) |
 | `-v` / `--version` | version |
 | `-h` / `--help` | help |
 
