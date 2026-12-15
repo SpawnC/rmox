@@ -140,7 +140,8 @@ tools/rmh/           package helper
 | **2.1** | `rmh` helper |
 | **2.0** | `-native`, small GC, modules 2.0, managed strings |
 
-Next: **2.4** richer package manifests.
+Next: **2.4** deeper `backend/cute/` work (async parity, encoder coverage, GC wiring)
+
 
 ## Contributing
 
