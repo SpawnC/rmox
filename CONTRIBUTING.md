@@ -2,6 +2,8 @@
 
 Thanks for helping. This document is the short path from clone to a useful pull request.
 
+Series **2.3**. See root `README.md` for flags and docs.
+
 ## Setup
 
 ```bash
@@ -19,7 +21,7 @@ Needs Linux x86-64, a C11 compiler, NASM, and GNU `ld`.
 |------|------|
 | `src/` | Lexer, parser, checker, semantic, driver |
 | `src/backend/` | IR lower, NASM emit, optimisations |
-| `src/backend/cute/` | Experimental `-native` backend |
+| `src/backend/cute/` | `-native` backend (see `docs/NATIVE.md`) |
 | `src/runtime/` | Host-side helpers |
 | `examples/` | Regression samples |
 | `docs/` | Language guide and architecture |
@@ -65,3 +67,4 @@ User-facing behavior changes should update:
 
 - Bugs and features: GitHub Issues (templates under `.github/ISSUE_TEMPLATE/`)
 - Be direct and technical; minimal program beats long theory
+- 
