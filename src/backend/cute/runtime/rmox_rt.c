@@ -219,3 +219,48 @@ void assert(long cond) {
         _exit(1);
     }
 }
+
+
+//
+// 2.3 native parity helpers (names match IR / NASM runtime)
+//
+
+//
+// Float args from IR arrive in the integer register (bits of f32),
+// not necessarily in xmm0, so accept uint32 payload.
+//
+void print_float(uint32_t bits) {
+    float f;
+    memcpy(&f, &bits, sizeof(f));
+    printf("%g", (double)f);
+    fflush(stdout);
+}
+
+char *input(void) {
+    char *dst = __rmox_strbuf_ptr();
+    if (!fgets(dst, RMOX_STRBUF_LEN, stdin)) {
+        dst[0] = 0;
+        return dst;
+    }
+    size_t n = strlen(dst);
+    if (n > 0 && dst[n - 1] == '\n')
+        dst[n - 1] = 0;
+    return dst;
+}
+
+// IR often lowers abs inline; keep a 64-bit helper for direct calls
+int64_t rmox_abs(int64_t x) {
+    return x < 0 ? -x : x;
+}
+
+int64_t clamp(int64_t x, int64_t lo, int64_t hi) {
+    if (x < lo) return lo;
+    if (x > hi) return hi;
+    return x;
+}
+
+int64_t sign(int64_t x) {
+    if (x > 0) return 1;
+    if (x < 0) return -1;
+    return 0;
+}
