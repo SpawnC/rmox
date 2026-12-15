@@ -455,7 +455,7 @@ var void voidptr while yield asm sizeof ptr array zero
 
 ---
 
-## Package search (2.2)
+## Package search
 
 `import "name"` resolves against, in order:
 
@@ -471,7 +471,7 @@ Use `export` on declarations that other files may import.
 
 ---
 
-## Extra stdlib (2.2)
+## Extra stdlib
 
 ```rmox
 min(a, b)
