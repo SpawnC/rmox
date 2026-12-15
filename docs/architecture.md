@@ -228,3 +228,4 @@ Later 2.x work is expected to harden native parity and expand GC / codegen, not 
 - vendors directories into `deps/` via `rmh add`
 
 It does not resolve remote packages. Compiler module search still uses `RMOX_PATH`.
+
