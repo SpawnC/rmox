@@ -1,8 +1,8 @@
 # rMox architecture
 
-Version context: **2.0** (`rmoxc`).
+Version context: **2.3** (`rmoxc`).
 
-This document describes how the compiler is structured, how code flows from source to binary, and how the experimental `-native` backend fits next to the default NASM path.
+This document describes how the compiler is structured, how code flows from source to binary, and how the `-native` backend fits next to the default NASM path.
 
 ## Goals
 
@@ -11,7 +11,7 @@ This document describes how the compiler is structured, how code flows from sour
 - Optional `gc` functions for managed regions
 - Two codegen paths sharing one IR:
   - **default:** IR -> NASM assembly -> `nasm` -> `ld`/`gcc`
-  - **experimental:** IR -> machine code (`ncg_`) -> ELF64 `.o` -> link with runtime
+  - **optional:** IR -> machine code (`ncg_`) -> ELF64 `.o` -> link with runtime
 
 ## High-level pipeline
 
@@ -155,7 +155,7 @@ Tracked in native bug reports. Highest impact remaining:
 - function pointers / indirect calls
 - full parity of emit builtins and float edge cases
 
-Treat `-native` as **experimental** until those are closed. Default builds should stay on NASM.
+Default builds stay on NASM. `-native` is documented in docs/NATIVE.md.
 
 ## GC
 
@@ -184,7 +184,7 @@ Codegen still emits a single linked image per compile invocation unless the driv
 | `-S` | assembly only (default backend) |
 | `-c` / object-only | stop at `.o` where supported |
 | `-native` | machine codegen + ELF, link with `rmox_rt.c` |
-| `-v` / `--version` | version string (2.0) |
+| `-v` / `--version` | version string (2.3) |
 | `-run` | compile then execute |
 
 Exact flag parsing lives in `src/main.c`.
@@ -211,10 +211,10 @@ Suggested command shape:
 
 ## Versioning note
 
-2.0 ships:
+2.3 ships:
 
 - shared IR + default NASM backend
-- experimental `-native` ELF path
+- `-native` ELF path with rmox_rt.c
 - runtime link for native
 - GC and modules pieces as documented in README
 
@@ -228,4 +228,3 @@ Later 2.x work is expected to harden native parity and expand GC / codegen, not 
 - vendors directories into `deps/` via `rmh add`
 
 It does not resolve remote packages. Compiler module search still uses `RMOX_PATH`.
-
