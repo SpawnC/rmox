@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---------|-----------|
-| 2.2.x   | Yes |
-| 2.1.x   | Best effort |
-| < 2.1   | No |
+| 2.3.x   | Yes |
+| 2.2.x   | Best effort |
+| < 2.2   | No |
 
 ## Reporting a vulnerability
 
