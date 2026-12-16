@@ -1011,23 +1011,36 @@ static AstNode *parse_statement(Compiler *c) {
         n->as.asm_stmt.is_block = true;
 
         if (match(c, TOK_LBRACE)) {
-
-
+            //
+            // Capture raw text between braces for both NASM emit and -native.
+            // Prefer a single string literal if that is the whole body.
+            //
             if (check(c, TOK_STRING_LIT)) {
                 Token st = c->current_token;
                 advance(c);
                 n->as.asm_stmt.code = strndup_own(st.start, (size_t)st.length);
+                consume(c, TOK_RBRACE, "expected '}' after asm block");
             } else {
-
-                n->as.asm_stmt.code = strndup_own("; empty asm block", 17);
+                const char *start = c->current_token.start;
                 int depth = 1;
                 while (!is_at_end(c) && depth > 0) {
                     if (check(c, TOK_LBRACE)) { depth++; advance(c); }
-                    else if (check(c, TOK_RBRACE)) { depth--; if (depth > 0) advance(c); }
-                    else advance(c);
+                    else if (check(c, TOK_RBRACE)) {
+                        depth--;
+                        if (depth == 0) break;
+                        advance(c);
+                    } else {
+                        advance(c);
+                    }
                 }
+                const char *end = c->current_token.start;
+                if (end > start) {
+                    n->as.asm_stmt.code = strndup_own(start, (size_t)(end - start));
+                } else {
+                    n->as.asm_stmt.code = strndup_own("; empty asm block", 17);
+                }
+                consume(c, TOK_RBRACE, "expected '}' after asm block");
             }
-            consume(c, TOK_RBRACE, "expected '}' after asm block");
             n->as.asm_stmt.is_block = true;
         } else if (match(c, TOK_LPAREN)) {
 
