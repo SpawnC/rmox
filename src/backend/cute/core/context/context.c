@@ -5,7 +5,7 @@
 void ncg_context_init(NcgContext *ctx) {
     if (!ctx) return;
     memset(ctx, 0, sizeof(*ctx));
-    ncg_target_x86_64(&ctx->target);
+    ncg_target_init_x86_64(&ctx->target);
     ctx->error_count = 0;
     ctx->warn_count = 0;
     ctx->verbose = 0;
