@@ -636,7 +636,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "-native") == 0) {
             native_backend = 1;
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
-            printf("rmoxc %s (2.3 IR+NASM default, -native parity, deps, rmh)\n", RMOX_VERSION_STRING);
+            printf("rmoxc %s (2.4 IR+NASM default, -native, target-split, deps, rmh)\n", RMOX_VERSION_STRING);
             return 0;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
