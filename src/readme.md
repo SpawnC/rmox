@@ -2,8 +2,6 @@
 
 Compiler sources. Everything that turns `.rmx` into a Linux x86-64 ELF binary lives under this tree.
 
-Current compiler series: **2.3**.
-
 ## Pipeline
 
 ```text
