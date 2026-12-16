@@ -238,7 +238,7 @@ Function pointers:
 func int double(int x) { return x * 2; }
 
 func main() -> int {
-    var ptr[func int(int)] f = &double;
+    var ptr[func(int) -> int] f = &double;
     print_int(f(21));
     return 0;
 }
@@ -339,7 +339,7 @@ This is a simple task table, not a full async runtime or scheduler.
 | `print_char` | write one character |
 | `input` / `input_int` | read from stdin |
 | `len` | array length (compile-time when known) |
-| `sizeof` | size in bytes |
+| `sizeof (operand expression / variable; `sizeof(int)` type form is not parsed)` | size in bytes |
 | `strbuf` | temporary mutable string buffer |
 | `assert` | abort if condition is false |
 | `zero` | integer 0 / readable null stand-in |
@@ -449,7 +449,7 @@ func main() -> int {
 any async await bool break case char continue default
 defer elif else enum export false float for func gen
 if import int return spawn string struct switch true
-var void voidptr while yield asm sizeof ptr array zero
+var void voidptr while yield asm sizeof (operand expression / variable; `sizeof(int)` type form is not parsed) ptr array zero
 ```
 
 
