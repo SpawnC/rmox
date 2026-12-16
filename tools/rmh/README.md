@@ -1,7 +1,5 @@
 # rmh — rMox helper
 
-Introduced in **2.1**; current compiler series **2.3**.
-
 Small local package helper. No remote registry yet.
 
 ## Install
