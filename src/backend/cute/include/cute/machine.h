@@ -6,6 +6,11 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+//
+// Physical register ids for the *current* target.
+// Names are x86-64 today; AArch64 will map its own bank via targets/aarch64.
+// Mid-end should treat these as opaque phys regs after regalloc.
+//
 typedef enum {
     NCG_REG_RAX = 0, NCG_REG_RCX, NCG_REG_RDX, NCG_REG_RBX,
     NCG_REG_RSP, NCG_REG_RBP, NCG_REG_RSI, NCG_REG_RDI,
@@ -82,6 +87,7 @@ typedef enum {
     NCG_OP_CVTTSS2SI,
     NCG_OP_CVTSI2SD,
     NCG_OP_CVTTSD2SI,
+    NCG_OP_SYSCALL,
     NCG_OP_COMMENT
 } NcgOpcode;
 
@@ -119,6 +125,7 @@ int  ncg_reg_code(NcgReg r);
 const char *ncg_reg_name(NcgReg r);
 
 
+// x86-only; prefer ncg_encode() from target.h
 int ncg_x86_encode(NcgBuf *b, const NcgInst *ins);
 
 
