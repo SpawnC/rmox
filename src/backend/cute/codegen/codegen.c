@@ -1,3 +1,4 @@
+#include "../include/cute/target.h"
 //codegen.c
 #include <stdlib.h>
 #include <string.h>
@@ -72,7 +73,7 @@ int ncg_codegen_emit_buf(NcgContext *ctx, const NcgInst *insts, int ninsts,
             continue;
         }
         size_t before = out->len;
-        if (ncg_x86_encode(out, in) < 0) {
+        if (ncg_encode(out, in) < 0) {
             ncg_error(ctx, "encode failed at inst %d op=%d", i, (int)in->op);
             free(label_offs);
             free(work);
