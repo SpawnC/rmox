@@ -228,3 +228,16 @@ Later 2.x work is expected to harden native parity and expand GC / codegen, not 
 - vendors directories into `deps/` via `rmh add`
 
 It does not resolve remote packages. Compiler module search still uses `RMOX_PATH`.
+
+
+## Target portability (cute)
+
+Layers:
+
+1. **IR** — shared, arch-neutral
+2. **NcgInst** — portable-ish ops (mov/add/jmp/…); physical regs assigned by regalloc
+3. **NcgTarget** (`include/cute/target.h`) — vtable: `encode`, ptr size, stack align
+4. **targets/x86_64/** — x86 encoding + ABI (today the only registered target)
+5. **targets/aarch64/** — future: new encoder + reg map, same `NcgInst` mid-end
+
+Codegen calls `ncg_encode()`, never `ncg_x86_encode()` directly.
