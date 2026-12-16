@@ -2,7 +2,7 @@
 
 Thanks for helping. This document is the short path from clone to a useful pull request.
 
-Series **2.3**. See root `README.md` for flags and docs.
+See root `README.md` for flags and docs.
 
 ## Setup
 
