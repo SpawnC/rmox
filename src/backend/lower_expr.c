@@ -61,7 +61,10 @@ int local_get(IrFunc *f, const char *name) {
         if (loc_names[i] && strcmp(loc_names[i], name) == 0)
             return loc_regs[i];
     }
-    if (loc_count >= MAX_IR_LOCALS) return new_vreg(f);
+    if (loc_count >= MAX_IR_LOCALS) {
+        fprintf(stderr, "rmoxc: error: too many locals in function (max %d)\n", MAX_IR_LOCALS);
+        exit(1);
+    }
     int r = new_vreg(f);
     loc_names[loc_count] = strndup_own(name, strlen(name));
     loc_regs[loc_count] = r;
@@ -96,7 +99,11 @@ int array_find(const char *name, int *base_out, int *len_out) {
 }
 
 void array_bind(IrFunc *f, const char *name, int n) {
-    if (!f || !name || n <= 0 || n > 4096 || arr_count >= MAX_IR_ARRAYS) return;
+    if (!f || !name || n <= 0 || n > 4096) return;
+    if (arr_count >= MAX_IR_ARRAYS) {
+        fprintf(stderr, "rmoxc: error: too many arrays in function (max %d)\n", MAX_IR_ARRAYS);
+        exit(1);
+    }
 
 
     int first = new_vreg(f);
@@ -1399,13 +1406,15 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
 
                 func_emit(f, IR_LABEL, -1, -1, -1, is_child, NULL);
                 int rv = lower_expr(c, m, f, e);
-                func_emit(f, IR_ARG, -1, slot, -1, 0, NULL);
-                func_emit(f, IR_ARG, -1, rv, -1, 1, NULL);
-                func_emit(f, IR_CALL, -1, -1, -1, 2, "__rmox_task_set_val");
+                //
+                // Child cannot write the parent's task table after fork.
+                // Exit with the result so parent __rmox_await (waitpid) can
+                // recover WEXITSTATUS as the await value.
+                //
+                func_emit(f, IR_ARG, -1, rv, -1, 0, NULL);
                 {
                     int z = new_vreg(f);
-                    func_emit(f, IR_IMM, z, -1, -1, 0, NULL);
-                    func_emit(f, IR_CALL, z, -1, -1, 0, "__rmox_exit");
+                    func_emit(f, IR_CALL, z, -1, -1, 1, "__rmox_exit");
                 }
                 func_emit(f, IR_LABEL, -1, -1, -1, done, NULL);
             } else {
