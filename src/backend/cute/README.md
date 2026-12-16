@@ -29,7 +29,7 @@ IR → lower.c → encoder → ELF64 .o → gcc -no-pie + rmox_rt.c → binary
 | `runtime/rmox_rt.c` | Native program runtime |
 | `gc/` | Opt-in mark-sweep GC library |
 
-## Status (2.3)
+## Status 
 
 Working under `-native`:
 
