@@ -1,13 +1,5 @@
 # Security policy
 
-## Supported versions
-
-| Version | Supported |
-|---------|-----------|
-| 2.3.x   | Yes |
-| 2.2.x   | Best effort |
-| < 2.2   | No |
-
 ## Reporting a vulnerability
 
 Do not open a public issue for exploitable security bugs in the compiler or generated binaries.
