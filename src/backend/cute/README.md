@@ -2,7 +2,7 @@
 
 Historical folder name. Symbols use the `ncg_` prefix.
 
-## Role (2.3)
+## Role 
 
 Default builds still use IR → NASM (`emit.c`) → `ld`.
 
