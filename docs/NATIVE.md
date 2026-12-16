@@ -45,7 +45,7 @@ export RMOX_RT=$PWD/src/backend/cute/runtime/rmox_rt.c
 | `min` / `max` / `clamp` / `sign` / `assert` / `abs` | stdlib |
 | `__rmox_sret` | multi-field struct return scratch |
 | `gen_*_state` / `gen_*_save` | generators (BSS in object) |
-| task / await helpers | async (simplified) |
+| task / await helpers | async (`fork` + `waitpid`) |
 
 `strlen`, `strcmp`, `strcpy`, `strcat` come from libc when linking with `gcc`.
 
@@ -60,7 +60,7 @@ export RMOX_RT=$PWD/src/backend/cute/runtime/rmox_rt.c
 
 ## Limits vs NASM path
 
-- Async is cooperative stubs, not full `fork`/`wait` parity
+- Async uses real `fork`/`waitpid` in `rmox_rt.c` (task table still simplified vs NASM emit)
 - String buffers are fixed-size rotating pools (256 bytes × 64)
 - Default still recommended for maximum compatibility: omit `-native`
 
@@ -71,3 +71,31 @@ AST → IR → ncg lower → encode → ELF .o → gcc link + rmox_rt.c → bina
 ```
 
 See also `docs/architecture.md`.
+
+## Roadmap focus
+
+Post-2.3 work prioritizes `backend/cute/` (async, encoder, GC wiring), not package manifests.
+
+
+## Inline asm (`-native`)
+
+Full NASM text is **not** accepted. A restricted Intel-style subset is lowered to `NcgInst`:
+
+Supported:
+- `mov` reg/reg, reg/imm, reg/[reg±disp], [reg±disp]/reg
+- `add`/`sub`/`and`/`or`/`xor`/`cmp`/`test`/`imul` reg,reg or reg,imm (where encoded)
+- `lea` reg, [reg±disp]
+- `shl`/`sar` reg, imm
+- `push`/`pop`/`ret`/`nop`/`cqo`/`neg`/`not`/`idiv`
+- `syscall`
+- `jmp`/`jcc` to local labels, `call reg`
+
+Rejected: macros, sections, AVX/SSE mnemonics, mem-mem ops, external symbol calls by name.
+
+```rmox
+asm {
+    mov rax, 60
+    mov rdi, 42
+    syscall
+}
+```
