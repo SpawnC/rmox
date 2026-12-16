@@ -8,7 +8,7 @@
 
 The compiler is written in C11. Default pipeline: source → IR → NASM → `ld`. Optional `-native` path emits ELF objects without NASM.
 
-**Current release: 2.3**
+**Current release: 2.4**
 
 ## Features
 
@@ -135,12 +135,13 @@ tools/rmh/           package helper
 
 | Version | Notes |
 |---------|--------|
-| **2.3** | native runtime parity + `docs/NATIVE.md`; expanded architecture notes |
-| **2.2** | `deps/` / `RMOX_DEPS` / toml paths; `clamp`, `sign`, `assert`, `min`, `max` |
+| **2.4** | x86 encoder under `targets/x86_64/`; portable `ncg_encode` / `NcgTarget` |
+| **2.3** | native runtime parity + `docs/NATIVE.md` |
+| **2.2** | `deps/` / `RMOX_DEPS` / toml paths; stdlib helpers |
 | **2.1** | `rmh` helper |
 | **2.0** | `-native`, small GC, modules 2.0, managed strings |
 
-Next: **2.4** deeper `backend/cute/` work (async parity, encoder coverage, GC wiring)
+Next: **2.5** more cute target isolation (reg names, AArch64 stubs) + GC wiring.
 
 
 ## Contributing
