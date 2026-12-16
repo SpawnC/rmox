@@ -40,7 +40,7 @@ NCG_SRC = \
 	src/backend/cute/core/context/context.c \
 	src/backend/cute/core/context/target.c \
 	src/backend/cute/codegen/machine/registers.c \
-	src/backend/cute/codegen/targets/x86_64/encode.c \
+	src/backend/cute/codegen/targets/x86_64/encoder.c \
 	src/backend/cute/codegen/machine/target_dispatch.c \
 	src/backend/cute/codegen/targets/x86_64/target.c \
 	src/backend/cute/codegen/machine/patches.c \
