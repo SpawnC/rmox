@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include "asm_native.h"
 
 #include "../../include/cute/ir_bridge.h"
 
@@ -439,6 +440,16 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                         st.op = NCG_OP_MOV_MR; st.src = NCG_REG_RCX; st.base = NCG_REG_RAX; st.disp = 0;
                         ncg_lower_push(out, st);
                     }
+                } else if (in->name && in->name[0] == '!') {
+                    //
+                    // Inline asm from AST_ASM (text after leading '!').
+                    // Restricted dialect — see asm_native.c.
+                    //
+                    char err[256];
+                    if (ncg_inline_asm_lower(out, in->name + 1, err, (int)sizeof err) != 0) {
+                        fprintf(stderr, "rmoxc: -native inline asm: %s\n", err);
+                        out->error = 1;
+                    }
                 }
                 break;
             }
@@ -822,7 +833,26 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     }
                 } else {
                     int base = (int)in->imm;
+                    int alen = (in->name && in->name[0]) ? atoi(in->name) : 0;
                     emit_load_vreg(out, NCG_REG_RAX, in->a);
+                    //
+                    // Array store bounds: same as IR_LOAD (0 <= idx < alen).
+                    //
+                    if (alen > 0) {
+                        NcgInst cmp; memset(&cmp,0,sizeof(cmp));
+                        cmp.op = NCG_OP_CMP_RI; cmp.dst = NCG_REG_RAX; cmp.imm = alen;
+                        ncg_lower_push(out, cmp);
+                        int lab_ok = ++out->max_label;
+                        int lab_bad = ++out->max_label;
+                        ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JB_REL, .label_id = lab_ok });
+                        ncg_lower_push(out, ncg_inst_label(lab_bad));
+                        {
+                            NcgInst call; memset(&call,0,sizeof(call));
+                            call.op = NCG_OP_CALL_REL; call.sym = "__rmox_bounds"; call.label_id = -1;
+                            ncg_lower_push(out, call);
+                        }
+                        ncg_lower_push(out, ncg_inst_label(lab_ok));
+                    }
                     {
                         NcgInst sh; memset(&sh,0,sizeof(sh));
                         sh.op = NCG_OP_SHL_RI; sh.dst = NCG_REG_RAX; sh.imm = 3;
@@ -1092,8 +1122,11 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     //
                     int lab_t = ++out->max_label, lab_d = ++out->max_label;
                     int lab_u = ++out->max_label;
-                    if (in->op == IR_FCMPEQ || in->op == IR_FCMPNE) {
-                        // jp lab_u (unordered)
+                    //
+                    // Unordered (NaN): PF=1. Always branch away before JB/JBE
+                    // which would otherwise treat CF=1 as "less".
+                    //
+                    {
                         NcgInst jp; memset(&jp,0,sizeof(jp));
                         jp.op = NCG_OP_JP_REL; jp.label_id = lab_u;
                         ncg_lower_push(out, jp);
@@ -1128,6 +1161,9 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                         ncg_lower_push(out, ncg_inst_label(lab_d));
                     } else {
                         // ordered compares: unordered -> false
+                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                        ncg_lower_push(out, ncg_inst_jmp(lab_d));
+                        ncg_lower_push(out, ncg_inst_label(lab_u));
                         ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_t));
