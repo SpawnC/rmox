@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 
 set -euo pipefail
@@ -48,7 +47,10 @@ SRC=(
     "$CUTE/codegen/lowering/lower.c"
 
     "$CUTE/codegen/machine/registers.c"
-    "$CUTE/codegen/machine/encoder.c"
+    "$CUTE/codegen/machine/target_dispatch.c"
+    "$CUTE/codegen/targets/x86_64/encoder.c"
+    "$CUTE/codegen/targets/x86_64/target.c"
+    "$CUTE/codegen/lowering/asm_native.c"
     "$CUTE/codegen/machine/patches.c"
     "$CUTE/codegen/machine/instruction.c"
     "$CUTE/codegen/machine/addressing.c"
