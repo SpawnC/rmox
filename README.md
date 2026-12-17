@@ -6,7 +6,7 @@
 
 **rMox** is a statically typed systems language for Linux x86-64.
 
-The compiler is written in C11. Default pipeline: source → IR → NASM → `ld`. Optional `-native` path emits ELF objects without NASM.
+The compiler is written in C (C11). Default pipeline: source → IR → NASM → `ld`. Optional `-native` path emits ELF objects without NASM.
 
 **Current release: 2.4**
 
