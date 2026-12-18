@@ -6,9 +6,9 @@
 
 **rMox** is a statically typed systems language for Linux x86-64.
 
-The compiler is written in C (C11). Default pipeline: source → IR → NASM → `ld`. Optional `-native` path emits ELF objects without NASM.
+The compiler is written in C11. Default pipeline: source → IR → NASM → `ld`. Optional `-native` path emits ELF objects without NASM.
 
-**Current release: 2.4**
+**Current release: 2.5**
 
 ## Features
 
@@ -135,13 +135,13 @@ tools/rmh/           package helper
 
 | Version | Notes |
 |---------|--------|
-| **2.4** | x86 encoder under `targets/x86_64/`; portable `ncg_encode` / `NcgTarget` |
+| **2.5** | `NcgTarget` reg_name/phys_count; `targets/aarch64/` encode stubs |
+| **2.4** | x86 encoder under `targets/x86_64/`; `ncg_encode` |
 | **2.3** | native runtime parity + `docs/NATIVE.md` |
-| **2.2** | `deps/` / `RMOX_DEPS` / toml paths; stdlib helpers |
+| **2.2** | package paths + stdlib helpers |
 | **2.1** | `rmh` helper |
-| **2.0** | `-native`, small GC, modules 2.0, managed strings |
+| **2.0** | `-native`, GC, modules 2.0 |
 
-Next: **2.5** more cute target isolation (reg names, AArch64 stubs) + GC wiring.
 
 
 ## Contributing
