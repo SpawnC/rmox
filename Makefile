@@ -42,11 +42,16 @@ NCG_SRC = \
 	src/backend/cute/codegen/machine/registers.c \
 	src/backend/cute/codegen/targets/x86_64/encode.c \
 	src/backend/cute/codegen/targets/aarch64/encode.c \
+	src/backend/cute/codegen/targets/aarch64/instructions.c \
+	src/backend/cute/codegen/targets/aarch64/encoding.c \
+	src/backend/cute/codegen/targets/aarch64/calling_convention.c \
+	src/backend/cute/codegen/targets/aarch64/abi.c \
 	src/backend/cute/codegen/targets/aarch64/target.c \
 	src/backend/cute/codegen/targets/aarch64/registers.c \
 	src/backend/cute/codegen/machine/target_dispatch.c \
 	src/backend/cute/codegen/targets/x86_64/target.c \
 	src/backend/cute/codegen/machine/patches.c \
+	src/backend/cute/codegen/machine/regalloc.c \
 	src/backend/cute/codegen/machine/instruction.c \
 	src/backend/cute/codegen/targets/x86_64/registers.c \
 	src/backend/cute/codegen/targets/x86_64/abi.c \
