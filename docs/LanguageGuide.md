@@ -2,7 +2,7 @@
 
 Statically typed systems language for Linux x86-64. Source files use `.rmx`.
 
-Compiler version: **2.3**
+Compiler version: **2.5**
 
 Build the compiler:
 
