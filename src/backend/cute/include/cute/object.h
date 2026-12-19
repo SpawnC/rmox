@@ -43,6 +43,7 @@ typedef struct NcgReloc {
 } NcgReloc;
 
 typedef struct NcgObject {
+    int e_machine; // 62=x86_64, 183=aarch64
     NcgSection sections[NCG_SEC_COUNT];
     NcgSymbol *symbols;
     int symbol_count;
