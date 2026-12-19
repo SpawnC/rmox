@@ -1,6 +1,8 @@
 # Native backend (`-native`)
 
-Experimental ELF64 codegen that skips NASM. Shared front-end and IR; lowering lives under `src/backend/cute/`.
+rMox **2.5** optional path: IR → machine code → ELF64, without NASM.
+
+Front-end and IR are shared with the default pipeline. Lowering, register allocation, and encode live under `src/backend/cute/`.
 
 ## Use
 
@@ -9,93 +11,106 @@ Experimental ELF64 codegen that skips NASM. Shared front-end and IR; lowering li
 ./prog
 ```
 
-Object only:
+Object only (no link):
 
 ```bash
 ./rmoxc file.rmx -native -c -o file.o
 ```
 
-## Runtime
+### Target ISA
 
-Native objects are linked with:
-
-```text
-src/backend/cute/runtime/rmox_rt.c
-```
-
-Search order (compiler):
-
-1. `RMOX_RT` environment variable
-2. `src/backend/cute/runtime/rmox_rt.c` relative to cwd
-3. Path next to the `rmoxc` binary
+Default is **x86_64**.
 
 ```bash
-export RMOX_RT=$PWD/src/backend/cute/runtime/rmox_rt.c
+./rmoxc file.rmx -native -target x86_64 -o prog
+./rmoxc file.rmx -native -target aarch64 -c -o file.o
 ```
 
-### Provided symbols
+| flag | effect |
+|------|--------|
+| `-target x86_64` | SysV x86-64 encode, `e_machine = 62` |
+| `-target aarch64` | AArch64 encode, `e_machine = 183` (alias `arm64`) |
 
-| Symbol | Role |
-|--------|------|
-| `print` / `print_int` / `print_char` / `print_float` | I/O |
-| `input` / `input_int` | stdin |
-| `__rmox_exit` / `panic` | exit paths |
-| `__rmox_bounds` / `__rmox_div0` | traps |
-| `str_concat` / `__rmox_strbuf_ptr` | managed strings |
-| `min` / `max` / `clamp` / `sign` / `assert` / `abs` | stdlib |
-| `__rmox_sret` | multi-field struct return scratch |
-| `gen_*_state` / `gen_*_save` | generators (BSS in object) |
-| task / await helpers | async (`fork` + `waitpid`) |
+On an x86 host, aarch64 objects need a cross linker/toolchain to run.
 
-`strlen`, `strcmp`, `strcpy`, `strcat` come from libc when linking with `gcc`.
+## Runtime
+
+Native binaries link against `src/backend/cute/runtime/rmox_rt.c` (print, div0, strings, spawn helpers, …).
+
+```bash
+# if rmoxc cannot find the runtime automatically:
+RMOX_RT=/path/to/rmox/src/backend/cute/runtime/rmox_rt.c ./rmoxc file.rmx -native -o prog
+```
+
+## Register allocation
+
+Linear-scan allocator: `src/backend/cute/codegen/machine/regalloc.c`.
+
+- Every virtual register still has a stack home `[fp - 8*(v+1)]` so arrays stay contiguous.
+- Phys regs are assigned from a **callee-saved** pool so values survive calls like `print_int`:
+  - x86_64: `RBX`, `R12`–`R15`
+  - aarch64: `x19`–`x28`
+- Scratch / return / arg regs are never in the pool (`RAX`/`RCX`/`RDX` on x86, `x0`/`x1` on aarch64).
+- Prologue saves only the callee-saved regs that RA actually used.
+
+```bash
+# default: phys assignment on
+./rmoxc file.rmx -native -o prog
+
+# force all stack homes (debug / bisect)
+RMOX_RA=0 ./rmoxc file.rmx -native -o prog
+```
+
+## Target layout
+
+Both ISAs use the same file set under `targets/<arch>/`:
+
+```text
+targets/x86_64/
+targets/aarch64/
+  abi.c
+  calling_convention.c
+  encode.c
+  encoding.c
+  instructions.c
+  registers.c
+  target.c
+  <arch>.c
+```
+
+Mid-end emits `NcgInst`. Encode is only through `NcgTarget.encode` (`ncg_encode`), so a new ISA is mostly a new `targets/` directory plus target init.
 
 ## What works
 
-- Arithmetic, control flow, functions, pointers, arrays with bounds traps
-- Structs (RAX/RDX + sret), function pointers
-- Generators (`yield` / resume via BSS state)
-- Floats (SSE moves / ucomiss, NaN-aware compares)
-- Strings: concat, `len` via `strlen`
-- Package imports (`deps/`, `RMOX_DEPS`, …)
+- Integers, arithmetic, compares, control flow
+- Functions, calls, recursion
+- Arrays, strings (runtime helpers)
+- Inline asm subset (see below)
+- Floats (x86 SSE path; aarch64 scalar FP ops encoded)
+- `-target aarch64` integer-heavy encode + correct ELF machine
 
-## Limits vs NASM path
+## Limits
 
-- Async uses real `fork`/`waitpid` in `rmox_rt.c` (task table still simplified vs NASM emit)
-- String buffers are fixed-size rotating pools (256 bytes × 64)
-- Default still recommended for maximum compatibility: omit `-native`
+- aarch64: no full on-host run without cross tools
+- Inline asm is a restricted subset, not full NASM text
+- GC / async native paths are still evolving
 
-## Architecture sketch
+## Pipeline
 
 ```text
-AST → IR → ncg lower → encode → ELF .o → gcc link + rmox_rt.c → binary
+AST → IR → ncg lower (+ regalloc) → ncg_encode(target) → ELF .o → ld + rmox_rt
 ```
-
-See also `docs/architecture.md`.
-
-## Roadmap focus
-
-Post-2.3 work prioritizes `backend/cute/` (async, encoder, GC wiring), not package manifests.
-
 
 ## Inline asm (`-native`)
 
-Full NASM text is **not** accepted. A restricted Intel-style subset is lowered to `NcgInst`:
+Full NASM body is **not** accepted under `-native`. A restricted Intel-style subset is lowered to `NcgInst` (GPR, simple memory, ALU, `syscall`, jumps/labels).
 
-Supported:
-- `mov` reg/reg, reg/imm, reg/[reg±disp], [reg±disp]/reg
-- `add`/`sub`/`and`/`or`/`xor`/`cmp`/`test`/`imul` reg,reg or reg,imm (where encoded)
-- `lea` reg, [reg±disp]
-- `shl`/`sar` reg, imm
-- `push`/`pop`/`ret`/`nop`/`cqo`/`neg`/`not`/`idiv`
-- `syscall`
-- `jmp`/`jcc` to local labels, `call reg`
+On `-target aarch64`, the same IR path is used; unsupported ops fail at encode.
 
-Rejected: macros, sections, AVX/SSE mnemonics, mem-mem ops, external symbol calls by name.
+## Examples
 
-```rmox
-asm {
-    mov rax, 60
-    mov rdi, 42
-    syscall
-}
+```bash
+for f in examples/e_*.rmx; do
+  ./rmoxc "$f" -native -o /tmp/ex && /tmp/ex
+done
 ```
