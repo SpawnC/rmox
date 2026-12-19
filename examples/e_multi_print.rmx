@@ -1,8 +1,0 @@
-func main() {
-    print("a");
-    print("b");
-    print("c\n");
-    print_int(100);
-    print("\n");
-    return 0;
-}

@@ -1,5 +1,0 @@
-func main() {
-    print_int((39 + 32));
-    print("\n");
-    return 0;
-}

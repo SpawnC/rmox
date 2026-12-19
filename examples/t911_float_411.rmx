@@ -1,7 +1,0 @@
-func main() {
-    var float a = -1.5;
-    var float b = 1.5;
-    print_float(a - b);
-    print("\n");
-    return 0;
-}

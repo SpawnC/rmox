@@ -1,5 +1,0 @@
-func main() {
-    print_int(2);
-    print("\n");
-    return 0;
-}

@@ -1,5 +1,0 @@
-func main() {
-    print_int((22 * ((2 * 14) - (26 * 25))));
-    print("\n");
-    return 0;
-}

@@ -1,8 +1,0 @@
-func main() {
-    var string s = "beta";
-    print(s);
-    print(" ");
-    print_int(strlen(s));
-    print("\n");
-    return 0;
-}

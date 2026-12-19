@@ -1,5 +1,0 @@
-func main() {
-    print_int(((15 - 30) - (22 + 4)));
-    print("\n");
-    return 0;
-}

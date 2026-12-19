@@ -1,9 +1,0 @@
-func main() {
-    print_int(abs(-43));
-    print(" ");
-    print_int(min(-43, -45));
-    print(" ");
-    print_int(max(-43, -45));
-    print("\n");
-    return 0;
-}

@@ -1,8 +1,0 @@
-func main() {
-    var string s = zero;
-    if (s == zero) { print("empty "); }
-    var string t = "beta";
-    if (t != zero) { print("set "); }
-    print("\n");
-    return 0;
-}

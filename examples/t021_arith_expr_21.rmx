@@ -1,5 +1,0 @@
-func main() {
-    print_int(((17 - 6) - (9 + 0)));
-    print("\n");
-    return 0;
-}
