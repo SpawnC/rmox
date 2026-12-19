@@ -18,6 +18,7 @@ static char *ncg_ncg_strdup(const char *s) {
 
 #include <stdint.h>
 #include "../../../include/cute/object.h"
+#include "../../../include/cute/target.h"
 #include "../../../include/cute/machine.h"
 
 #pragma pack(push, 1)
@@ -93,6 +94,10 @@ static uint32_t strtab_add(NcgBuf *st, const char *s) {
 void ncg_object_init(NcgObject *obj) {
     if (!obj) return;
     memset(obj, 0, sizeof(*obj));
+    {
+        const NcgTarget *tg = ncg_target_current();
+        obj->e_machine = (tg && tg->kind == NCG_TARGET_AARCH64) ? 183 : 62;
+    }
     for (int i = 0; i < NCG_SEC_COUNT; i++) {
         ncg_buf_init(&obj->sections[i].buf);
         obj->sections[i].kind = (NcgSecKind)i;
@@ -217,7 +222,7 @@ int ncg_object_write_elf(const NcgObject *obj, const char *path) {
     eh.e_ident[0]=0x7f; eh.e_ident[1]='E'; eh.e_ident[2]='L'; eh.e_ident[3]='F';
     eh.e_ident[4]=2; eh.e_ident[5]=1; eh.e_ident[6]=1;
     eh.e_type = 1;
-    eh.e_machine = 62;
+    eh.e_machine = (uint16_t)(obj->e_machine ? obj->e_machine : 62);
     eh.e_version = 1;
     eh.e_ehsize = sizeof(Elf64_Ehdr);
     eh.e_shentsize = sizeof(Elf64_Shdr);
