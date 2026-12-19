@@ -6,6 +6,7 @@
 //
 #define _POSIX_C_SOURCE 200809L
 #include "compiler.h"
+#include "backend/cute/include/cute/target.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -459,7 +460,7 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
             path_join(candidates[nc++], sizeof candidates[0], libdir, rel);
         }
         //
-        // 2.2 package paths: deps/ next to the importer and cwd.
+        // package paths: deps/ next to the importer and cwd.
         // import "util" tries deps/util.rmx, deps/util/src/main.rmx, etc.
         //
         path_join(candidates[nc++], sizeof candidates[0], "deps", rel);
@@ -623,6 +624,8 @@ int main(int argc, char **argv) {
     int obj_only = 0;
     int do_run = 0;
     int native_backend = 0;
+    const char *target_name = "x86_64";
+
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
@@ -635,8 +638,23 @@ int main(int argc, char **argv) {
             do_run = 1;
         } else if (strcmp(argv[i], "-native") == 0) {
             native_backend = 1;
+        } else if (strcmp(argv[i], "-target") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "rmoxc: -target needs x86_64 or aarch64\n");
+                return 1;
+            }
+            target_name = argv[++i];
+            if (strcmp(target_name, "aarch64") != 0 && strcmp(target_name, "arm64") != 0 &&
+                strcmp(target_name, "x86_64") != 0 && strcmp(target_name, "x64") != 0) {
+                fprintf(stderr, "rmoxc: unknown target '%s'\n", target_name);
+                return 1;
+            }
+            if (strcmp(target_name, "arm64") == 0) target_name = "aarch64";
+            if (strcmp(target_name, "x64") == 0) target_name = "x86_64";
+            native_backend = 1;
+
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
-            printf("rmoxc %s (2.4 IR+NASM default, -native, target-split, deps, rmh)\n", RMOX_VERSION_STRING);
+            printf("rmoxc %s (IR+NASM default, -native, deps, rmh)\n", RMOX_VERSION_STRING);
             return 0;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
@@ -734,6 +752,12 @@ int main(int argc, char **argv) {
     }
 
     if (native_backend) {
+        // select ISA for -native object emission
+        if (strcmp(target_name, "aarch64") == 0)
+            ncg_target_set(ncg_target_aarch64());
+        else
+            ncg_target_set(ncg_target_x86_64());
+
         char obj_path[1024];
         if (obj_only || ends_with(output, ".o"))
             snprintf(obj_path, sizeof obj_path, "%s", output);
