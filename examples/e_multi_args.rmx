@@ -1,0 +1,9 @@
+func mix(int a, int b, int c) -> int {
+    return a + b * c;
+}
+
+func main() -> int {
+    print_int(mix(2, 3, 4));
+    print("\n");
+    return 0;
+}

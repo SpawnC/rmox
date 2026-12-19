@@ -1,0 +1,13 @@
+func main() -> int {
+    var bool ok = true;
+    var bool no = false;
+    if (ok) {
+        print("yes\n");
+    }
+    if (no) {
+        print("never\n");
+    } else {
+        print("no\n");
+    }
+    return 0;
+}

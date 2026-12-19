@@ -1,0 +1,9 @@
+func main() -> int {
+    var int s = 0;
+    for (var int i = 1; i <= 10; i = i + 1) {
+        s = s + i;
+    }
+    print_int(s);
+    print("\n");
+    return 0;
+}

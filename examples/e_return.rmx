@@ -1,0 +1,14 @@
+func early(int x) -> int {
+    if (x < 0) {
+        return 0;
+    }
+    return x * 2;
+}
+
+func main() -> int {
+    print_int(early(-3));
+    print(" ");
+    print_int(early(5));
+    print("\n");
+    return 0;
+}

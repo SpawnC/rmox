@@ -1,0 +1,17 @@
+func main() -> int {
+    var array int[5] a;
+    a[0] = 1;
+    a[1] = 2;
+    a[2] = 3;
+    a[3] = 4;
+    a[4] = 5;
+    var int s = 0;
+    var int i = 0;
+    while (i < 5) {
+        s = s + a[i];
+        i = i + 1;
+    }
+    print_int(s);
+    print("\n");
+    return 0;
+}

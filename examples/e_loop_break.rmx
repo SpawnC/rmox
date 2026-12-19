@@ -1,0 +1,13 @@
+func main() -> int {
+    var int i = 0;
+    while (i < 100) {
+        if (i == 4) {
+            break;
+        }
+        print_int(i);
+        print(" ");
+        i = i + 1;
+    }
+    print("\n");
+    return 0;
+}

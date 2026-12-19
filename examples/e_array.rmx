@@ -1,0 +1,13 @@
+func main() -> int {
+    var array int[3] a;
+    a[0] = 10;
+    a[1] = 30;
+    a[2] = 99;
+    print_int(a[0]);
+    print(" ");
+    print_int(a[1]);
+    print(" ");
+    print_int(a[2]);
+    print("\n");
+    return 0;
+}

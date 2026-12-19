@@ -1,0 +1,12 @@
+func main() -> int {
+    var int x = 7;
+    if (x > 5) {
+        print("big\n");
+    } else {
+        print("small\n");
+    }
+    if (x == 7) {
+        print("seven\n");
+    }
+    return 0;
+}

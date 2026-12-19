@@ -1,0 +1,11 @@
+func main() -> int {
+    var int a = 5;
+    var int b = 8;
+    if (a < b) { print("lt "); }
+    if (a <= 5) { print("le "); }
+    if (b > a) { print("gt "); }
+    if (b >= 8) { print("ge "); }
+    if (a != b) { print("ne"); }
+    print("\n");
+    return 0;
+}

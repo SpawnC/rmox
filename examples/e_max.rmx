@@ -1,0 +1,14 @@
+func max2(int a, int b) -> int {
+    if (a > b) {
+        return a;
+    }
+    return b;
+}
+
+func main() -> int {
+    print_int(max2(3, 9));
+    print(" ");
+    print_int(max2(12, 4));
+    print("\n");
+    return 0;
+}

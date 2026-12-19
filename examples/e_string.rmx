@@ -1,0 +1,6 @@
+func main() -> int {
+    var string s = "rMox";
+    print(s);
+    print(" is cool\n");
+    return 0;
+}

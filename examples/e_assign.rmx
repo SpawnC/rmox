@@ -1,0 +1,9 @@
+func main() -> int {
+    var int x = 1;
+    x = x + 1;
+    x = x * 3;
+    x = x - 1;
+    print_int(x);
+    print("\n");
+    return 0;
+}
