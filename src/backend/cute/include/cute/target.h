@@ -29,6 +29,11 @@ typedef struct NcgTarget {
     NcgReg r_fp;
     NcgReg r_sp;
     NcgReg r_arg[8];
+    NcgReg r_ret_hi;       // second return reg (RDX / x1)
+    NcgReg r_callee[12];   // callee-saved to preserve across calls
+    int n_callee;
+    NcgReg r_ra_pool[16];  // regs safe for linear-scan assignment
+    int n_ra_pool;
 } NcgTarget;
 
 void ncg_target_init_x86_64(NcgTarget *out);
