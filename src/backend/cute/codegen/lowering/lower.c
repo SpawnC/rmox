@@ -11,6 +11,35 @@
 
 #include "../../include/cute/ir_bridge.h"
 
+#include "../../include/cute/target.h"
+#include "../../include/cute/regalloc.h"
+
+//
+// Target role registers — do not hard-code RAX/RBP in new code.
+//
+static NcgReg tr_ret(void) { return ncg_target_current()->r_ret; }
+static NcgReg tr_s0(void) { return ncg_target_current()->r_scratch0; }
+static NcgReg tr_s1(void) { return ncg_target_current()->r_scratch1; }
+static NcgReg tr_fp(void) { return ncg_target_current()->r_fp; }
+static NcgReg tr_sp(void) { return ncg_target_current()->r_sp; }
+static NcgReg tr_arg(int i) {
+    const NcgTarget *t = ncg_target_current();
+    if (i < 0 || i >= t->call_arg_regs) return t->r_ret;
+    return t->r_arg[i];
+}
+static NcgReg tr_ret_hi(void) {
+    return ncg_target_current()->r_ret_hi;
+}
+static int tr_callee_n(void) {
+    return ncg_target_current()->n_callee;
+}
+static NcgReg tr_callee(int i) {
+    const NcgTarget *t = ncg_target_current();
+    if (i < 0 || i >= t->n_callee) return t->r_ret;
+    return t->r_callee[i];
+}
+
+
 void ncg_lower_result_init(NcgLowerResult *r) {
     if (!r) return;
     memset(r, 0, sizeof(*r));
@@ -42,12 +71,6 @@ int ncg_lower_push(NcgLowerResult *r, NcgInst ins) {
 
 
 //vreg_map[v] >= 0 => phys reg, < -1 => spill slot index -(map+2)
-enum { NCG_RA_N = 8 };
-static const NcgReg ncg_ra_pool[NCG_RA_N] = {
-    NCG_REG_RBX, NCG_REG_R12, NCG_REG_R13, NCG_REG_R14,
-    NCG_REG_R15, NCG_REG_R10, NCG_REG_R11, NCG_REG_R9
-};
-
 
 static char *ncg_unescape(const char *s) {
     if (!s) return ncg_strdup("");
@@ -115,7 +138,7 @@ static void emit_load_vreg(NcgLowerResult *r, NcgReg dest, int vreg) {
     memset(&i, 0, sizeof(i));
     i.op = NCG_OP_MOV_RM;
     i.dst = dest;
-    i.base = NCG_REG_RBP;
+    i.base = tr_fp();
     i.disp = spill_disp(r, vreg_spill(r, vreg));
     i.size = 8;
     ncg_lower_push(r, i);
@@ -133,7 +156,7 @@ static void emit_store_vreg(NcgLowerResult *r, int vreg, NcgReg src) {
     memset(&i, 0, sizeof(i));
     i.op = NCG_OP_MOV_MR;
     i.src = src;
-    i.base = NCG_REG_RBP;
+    i.base = tr_fp();
     i.disp = spill_disp(r, vreg_spill(r, vreg));
     i.size = 8;
     ncg_lower_push(r, i);
@@ -141,71 +164,83 @@ static void emit_store_vreg(NcgLowerResult *r, int vreg, NcgReg src) {
 
 static void ncg_regalloc(NcgLowerResult *r, const IrFunc *fn) {
     //
-    // Count how many virtual registers the function touches.
+    // Linear-scan (machine/regalloc.c). Stack homes remain
+    // [fp-8*(v+1)] for every vreg so arrays stay contiguous;
+    // assigned phys regs skip the load/store when possible.
     //
-    int nv = fn->n_vregs > 0 ? fn->n_vregs : 1;
-    for (int i = 0; i < fn->inst_count; i++) {
-        const IrInst *in = &fn->insts[i];
-        int ids[3] = {in->dst, in->a, in->b};
-        for (int k = 0; k < 3; k++)
-            if (ids[k] + 1 > nv) nv = ids[k] + 1;
-        // array base lives in imm for LOAD/STORE
-        if ((in->op == IR_LOAD || in->op == IR_STORE) && in->imm + 1 > nv)
-            nv = (int)in->imm + 1;
+    NcgRegAllocResult ra;
+    if (ncg_regalloc_for_target(fn, &ra) != 0) {
+        // fallback: all spill
+        int nv = fn->n_vregs > 0 ? fn->n_vregs : 1;
+        for (int i = 0; i < fn->inst_count; i++) {
+            const IrInst *in = &fn->insts[i];
+            int ids[3] = {in->dst, in->a, in->b};
+            for (int k = 0; k < 3; k++)
+                if (ids[k] + 1 > nv) nv = ids[k] + 1;
+            if ((in->op == IR_LOAD || in->op == IR_STORE) && in->imm + 1 > nv)
+                nv = (int)in->imm + 1;
+        }
+        if (nv < 1) nv = 1;
+        r->n_vregs = nv;
+        r->vreg_map = (int *)calloc((size_t)nv, sizeof(int));
+        r->spill_count = nv;
+        for (int v = 0; v < nv; v++)
+            r->vreg_map[v] = -2 - v;
+        return;
     }
-    if (nv < 1) nv = 1;
-    r->n_vregs = nv;
-    r->vreg_map = (int *)calloc((size_t)nv, sizeof(int));
+    r->n_vregs = ra.n_vregs;
     //
-    // Register assignment policy (temporary, correctness first):
+    // RA-safe policy: phys assignment only when RMOX_RA=1.
+    // Pool is caller-saved (R10/R11 / x9-x15) so it does not fight
+    // callee-save prologue. Default remains all-stack homes until
+    // every emit path is proven free of hidden clobbers (IDIV etc).
     //
-    //   Every vreg owns a fixed stack home: [rbp - 8*(v+1)].
-    //   This matches the NASM emitter layout so array elements
-    //   that are consecutive vregs stay consecutive in memory.
-    //
-    //   Physical registers are only used as temporaries inside
-    //   individual instruction sequences (rax/rcx/...).
-    //   A real linear-scan allocator can come back once arrays
-    //   and spills share one coherent home map.
-    //
-    r->spill_count = nv;
-    for (int v = 0; v < nv; v++)
-        r->vreg_map[v] = -2 - v;
+    if (getenv("RMOX_RA") && getenv("RMOX_RA")[0] == '1') {
+        r->vreg_map = ra.vreg_map;
+        r->spill_count = ra.spill_count;
+        ra.vreg_map = NULL;
+    } else {
+        r->vreg_map = (int *)calloc((size_t)ra.n_vregs, sizeof(int));
+        r->spill_count = ra.n_vregs;
+        for (int v = 0; v < ra.n_vregs; v++)
+            r->vreg_map[v] = -2 - v;
+    }
+    ncg_ra_result_free(&ra);
 }
 
 static void emit_binop_rr(NcgLowerResult *r, NcgOpcode op, int dst, int a, int b) {
-    emit_load_vreg(r, NCG_REG_RAX, a);
-    emit_load_vreg(r, NCG_REG_RCX, b);
+    emit_load_vreg(r, tr_ret(), a);
+    emit_load_vreg(r, tr_s1(), b);
     NcgInst i;
     memset(&i, 0, sizeof(i));
     i.op = op;
-    i.dst = NCG_REG_RAX;
-    i.src = NCG_REG_RCX;
+    i.dst = tr_ret();
+    i.src = tr_s1();
     i.size = 8;
     ncg_lower_push(r, i);
-    emit_store_vreg(r, dst, NCG_REG_RAX);
+    emit_store_vreg(r, dst, tr_ret());
 }
 
 static void emit_unop(NcgLowerResult *r, NcgOpcode op, int dst, int a) {
-    emit_load_vreg(r, NCG_REG_RAX, a);
+    emit_load_vreg(r, tr_ret(), a);
     NcgInst i;
     memset(&i, 0, sizeof(i));
     i.op = op;
-    i.dst = NCG_REG_RAX;
+    i.dst = tr_ret();
     i.size = 8;
     ncg_lower_push(r, i);
-    emit_store_vreg(r, dst, NCG_REG_RAX);
+    emit_store_vreg(r, dst, tr_ret());
 }
 
 static void emit_cmp_set(NcgLowerResult *r, int dst, int a, int b, uint8_t setcc) {
     
-    emit_load_vreg(r, NCG_REG_RAX, a);
-    emit_load_vreg(r, NCG_REG_RCX, b);
+    emit_load_vreg(r, tr_ret(), a);
+    emit_load_vreg(r, tr_s1(), b);
     NcgInst cmp;
     memset(&cmp, 0, sizeof(cmp));
     cmp.op = NCG_OP_CMP_RR;
-    cmp.dst = NCG_REG_RAX;
-    cmp.src = NCG_REG_RCX;
+    cmp.dst = tr_ret();
+    cmp.src = tr_s1();
     ncg_lower_push(r, cmp);
     
     int lab_true = ++r->max_label;
@@ -224,15 +259,15 @@ static void emit_cmp_set(NcgLowerResult *r, int dst, int a, int b, uint8_t setcc
     }
     j.label_id = lab_true;
     ncg_lower_push(r, j);
-    ncg_lower_push(r, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+    ncg_lower_push(r, ncg_inst_mov_ri(tr_ret(), 0));
     {
         NcgInst jmp = ncg_inst_jmp(lab_done);
         ncg_lower_push(r, jmp);
     }
     ncg_lower_push(r, ncg_inst_label(lab_true));
-    ncg_lower_push(r, ncg_inst_mov_ri(NCG_REG_RAX, 1));
+    ncg_lower_push(r, ncg_inst_mov_ri(tr_ret(), 1));
     ncg_lower_push(r, ncg_inst_label(lab_done));
-    emit_store_vreg(r, dst, NCG_REG_RAX);
+    emit_store_vreg(r, dst, tr_ret());
 }
 
 static int map_ir_label(const IrFunc *fn, int ir_label, int *map, int mapn) {
@@ -249,37 +284,36 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     ncg_regalloc(out, fn);
     out->frame_slots = out->n_vregs > 0 ? out->n_vregs : 1;
 
-    //callee-save into stack slots below frame to avoid broken epilogue
-    static const NcgReg callees[] = {
-        NCG_REG_RBX, NCG_REG_R12, NCG_REG_R13, NCG_REG_R14, NCG_REG_R15
-    };
+    // callee-save from target; only those used by RA assignment
     int save_mask = 0;
+    int ncal = tr_callee_n();
+    if (ncal > 12) ncal = 12;
     for (int v = 0; v < out->n_vregs; v++) {
         if (!vreg_is_reg(out, v)) continue;
         NcgReg pr = vreg_reg(out, v);
-        for (int ci = 0; ci < 5; ci++)
-            if (pr == callees[ci]) save_mask |= (1 << ci);
+        for (int ci = 0; ci < ncal; ci++)
+            if (pr == tr_callee(ci)) save_mask |= (1 << ci);
     }
     int nsav = 0;
-    for (int ci = 0; ci < 5; ci++) if (save_mask & (1 << ci)) nsav++;
+    for (int ci = 0; ci < ncal; ci++) if (save_mask & (1 << ci)) nsav++;
     out->callee_save_mask = save_mask;
     out->error = 0;
 
-    ncg_lower_push(out, ncg_inst_push(NCG_REG_RBP));
-    ncg_lower_push(out, ncg_inst_mov_rr(NCG_REG_RBP, NCG_REG_RSP));
+    ncg_lower_push(out, ncg_inst_push(tr_fp()));
+    ncg_lower_push(out, ncg_inst_mov_rr(tr_fp(), tr_sp()));
     {
         int64_t bytes = (int64_t)(out->frame_slots + nsav) * 8;
         //after push rbp, rsp is misaligned by 8; allocate multiple of 16
         if (bytes % 16 != 0) bytes = (bytes + 15) & ~15;
         if (bytes < 16) bytes = 16;
-        ncg_lower_push(out, ncg_inst_sub_ri(NCG_REG_RSP, bytes));
+        ncg_lower_push(out, ncg_inst_sub_ri(tr_sp(), bytes));
     }
     {
         int slot = out->frame_slots;
-        for (int ci = 0; ci < 5; ci++) {
+        for (int ci = 0; ci < ncal; ci++) {
             if (!(save_mask & (1 << ci))) continue;
             NcgInst st; memset(&st,0,sizeof(st));
-            st.op = NCG_OP_MOV_MR; st.src = callees[ci]; st.base = NCG_REG_RBP;
+            st.op = NCG_OP_MOV_MR; st.src = tr_callee(ci); st.base = tr_fp();
             st.disp = -8 * (slot + 1);
             ncg_lower_push(out, st);
             slot++;
@@ -287,25 +321,31 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     }
 
     
-    static const NcgReg argregs[6] = {
-        NCG_REG_RDI, NCG_REG_RSI, NCG_REG_RDX,
-        NCG_REG_RCX, NCG_REG_R8, NCG_REG_R9
-    };
+    NcgReg argregs[6];
+    argregs[0] = tr_arg(0);
+    argregs[1] = tr_arg(1);
+    argregs[2] = tr_arg(2);
+    argregs[3] = tr_arg(3);
+    argregs[4] = tr_arg(4);
+    argregs[5] = tr_arg(5);
     //
     // SysV: first 6 args in regs, rest at [rbp+16 + 8*k]
     //
-    for (int i = 0; i < fn->n_params && i < 6; i++) {
-        emit_store_vreg(out, i, argregs[i]);
+    {
+        int narg = ncg_target_current()->call_arg_regs;
+        if (narg > 6) narg = 6;
+        for (int i = 0; i < fn->n_params && i < narg; i++)
+            emit_store_vreg(out, i, argregs[i]);
     }
     for (int i = 6; i < fn->n_params; i++) {
         NcgInst ld;
         memset(&ld, 0, sizeof(ld));
         ld.op = NCG_OP_MOV_RM;
-        ld.dst = NCG_REG_RAX;
-        ld.base = NCG_REG_RBP;
+        ld.dst = tr_ret();
+        ld.base = tr_fp();
         ld.disp = 16 + (i - 6) * 8;
         ncg_lower_push(out, ld);
-        emit_store_vreg(out, i, NCG_REG_RAX);
+        emit_store_vreg(out, i, tr_ret());
     }
 
     int *label_map = NULL;
@@ -336,59 +376,58 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
         snprintf(svname, sizeof svname, "gen_%s_save", fn->name);
         {
             NcgInst lea; memset(&lea,0,sizeof(lea));
-            lea.op = NCG_OP_LEA_RIP; lea.dst = NCG_REG_RAX; lea.sym = strdup(stname);
+            lea.op = NCG_OP_LEA_RIP; lea.dst = tr_ret(); lea.sym = strdup(stname);
             ncg_lower_push(out, lea);
         }
         {
             NcgInst ld; memset(&ld,0,sizeof(ld));
-            ld.op = NCG_OP_MOV_RM; ld.dst = NCG_REG_RAX; ld.base = NCG_REG_RAX; ld.disp = 0;
+            ld.op = NCG_OP_MOV_RM; ld.dst = tr_ret(); ld.base = tr_ret(); ld.disp = 0;
             ncg_lower_push(out, ld);
         }
         {
             NcgInst te; memset(&te,0,sizeof(te));
-            te.op = NCG_OP_TEST_RR; te.dst = NCG_REG_RAX; te.src = NCG_REG_RAX;
+            te.op = NCG_OP_TEST_RR; te.dst = tr_ret(); te.src = tr_ret();
             ncg_lower_push(out, te);
         }
         int lab_body = ++out->max_label;
         ncg_lower_push(out, ncg_inst_jz(lab_body));
         {
             NcgInst lea; memset(&lea,0,sizeof(lea));
-            lea.op = NCG_OP_LEA_RIP; lea.dst = NCG_REG_RCX; lea.sym = strdup(svname);
+            lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = strdup(svname);
             ncg_lower_push(out, lea);
         }
         for (int v = 0; v < out->n_vregs; v++) {
             NcgInst ld; memset(&ld,0,sizeof(ld));
-            ld.op = NCG_OP_MOV_RM; ld.dst = NCG_REG_RDX; ld.base = NCG_REG_RCX;
+            ld.op = NCG_OP_MOV_RM; ld.dst = tr_arg(2); ld.base = tr_s1();
             ld.disp = v * 8;
             ncg_lower_push(out, ld);
-            emit_store_vreg(out, v, NCG_REG_RDX);
+            emit_store_vreg(out, v, tr_arg(2));
         }
         for (int yi = 0; yi < fn->yield_count; yi++) {
             int irl = fn->yield_labels[yi];
             int nlab = (irl >= 0 && irl < label_map_n) ? label_map[irl] : -1;
             if (nlab < 0) continue;
             NcgInst cmp; memset(&cmp,0,sizeof(cmp));
-            cmp.op = NCG_OP_CMP_RI; cmp.dst = NCG_REG_RAX; cmp.imm = yi + 1;
+            cmp.op = NCG_OP_CMP_RI; cmp.dst = tr_ret(); cmp.imm = yi + 1;
             ncg_lower_push(out, cmp);
             NcgInst je; memset(&je,0,sizeof(je));
             je.op = NCG_OP_JE_REL; je.label_id = nlab;
             ncg_lower_push(out, je);
         }
-        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
         {
-            int sm = out->callee_save_mask & 0x1f;
-            static const NcgReg cs[] = {NCG_REG_RBX,NCG_REG_R12,NCG_REG_R13,NCG_REG_R14,NCG_REG_R15};
+            int sm = out->callee_save_mask;
             int slot = out->frame_slots;
-            for (int ci = 0; ci < 5; ci++) {
+            for (int ci = 0; ci < tr_callee_n() && ci < 12; ci++) {
                 if (!(sm & (1 << ci))) continue;
                 NcgInst ld; memset(&ld,0,sizeof(ld));
-                ld.op = NCG_OP_MOV_RM; ld.dst = cs[ci]; ld.base = NCG_REG_RBP;
+                ld.op = NCG_OP_MOV_RM; ld.dst = tr_callee(ci); ld.base = tr_fp();
                 ld.disp = -8 * (slot + 1);
                 ncg_lower_push(out, ld);
                 slot++;
             }
-            ncg_lower_push(out, ncg_inst_mov_rr(NCG_REG_RSP, NCG_REG_RBP));
-            ncg_lower_push(out, ncg_inst_pop(NCG_REG_RBP));
+            ncg_lower_push(out, ncg_inst_mov_rr(tr_sp(), tr_fp()));
+            ncg_lower_push(out, ncg_inst_pop(tr_fp()));
             ncg_lower_push(out, ncg_inst_ret());
         }
         ncg_lower_push(out, ncg_inst_label(lab_body));
@@ -403,41 +442,41 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 // Struct multi-field ABI helpers (see emit.c)
                 //
                 if (in->name && strcmp(in->name, "__capture_rdx") == 0) {
-                    emit_store_vreg(out, in->dst, NCG_REG_RDX);
+                    emit_store_vreg(out, in->dst, tr_arg(2));
                 } else if (in->name && strcmp(in->name, "__load_sret") == 0) {
                     {
                         NcgInst lea; memset(&lea,0,sizeof(lea));
-                        lea.op = NCG_OP_LEA_RIP; lea.dst = NCG_REG_RAX;
+                        lea.op = NCG_OP_LEA_RIP; lea.dst = tr_ret();
                         lea.sym = "__rmox_sret";
                         ncg_lower_push(out, lea);
                     }
                     if (in->imm) {
                         NcgInst ad; memset(&ad,0,sizeof(ad));
-                        ad.op = NCG_OP_ADD_RI; ad.dst = NCG_REG_RAX; ad.imm = in->imm * 8;
+                        ad.op = NCG_OP_ADD_RI; ad.dst = tr_ret(); ad.imm = in->imm * 8;
                         ncg_lower_push(out, ad);
                     }
                     {
                         NcgInst ld; memset(&ld,0,sizeof(ld));
-                        ld.op = NCG_OP_MOV_RM; ld.dst = NCG_REG_RCX; ld.base = NCG_REG_RAX; ld.disp = 0;
+                        ld.op = NCG_OP_MOV_RM; ld.dst = tr_s1(); ld.base = tr_ret(); ld.disp = 0;
                         ncg_lower_push(out, ld);
                     }
-                    emit_store_vreg(out, in->dst, NCG_REG_RCX);
+                    emit_store_vreg(out, in->dst, tr_s1());
                 } else if (in->name && strcmp(in->name, "__store_sret") == 0) {
-                    emit_load_vreg(out, NCG_REG_RCX, in->a);
+                    emit_load_vreg(out, tr_s1(), in->a);
                     {
                         NcgInst lea; memset(&lea,0,sizeof(lea));
-                        lea.op = NCG_OP_LEA_RIP; lea.dst = NCG_REG_RAX;
+                        lea.op = NCG_OP_LEA_RIP; lea.dst = tr_ret();
                         lea.sym = "__rmox_sret";
                         ncg_lower_push(out, lea);
                     }
                     if (in->imm) {
                         NcgInst ad; memset(&ad,0,sizeof(ad));
-                        ad.op = NCG_OP_ADD_RI; ad.dst = NCG_REG_RAX; ad.imm = in->imm * 8;
+                        ad.op = NCG_OP_ADD_RI; ad.dst = tr_ret(); ad.imm = in->imm * 8;
                         ncg_lower_push(out, ad);
                     }
                     {
                         NcgInst st; memset(&st,0,sizeof(st));
-                        st.op = NCG_OP_MOV_MR; st.src = NCG_REG_RCX; st.base = NCG_REG_RAX; st.disp = 0;
+                        st.op = NCG_OP_MOV_MR; st.src = tr_s1(); st.base = tr_ret(); st.disp = 0;
                         ncg_lower_push(out, st);
                     }
                 } else if (in->name && in->name[0] == '!') {
@@ -469,45 +508,44 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 snprintf(svname, sizeof svname, "gen_%s_save", fnn);
                 {
                     NcgInst lea; memset(&lea,0,sizeof(lea));
-                    lea.op = NCG_OP_LEA_RIP; lea.dst = NCG_REG_RCX; lea.sym = strdup(svname);
+                    lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = strdup(svname);
                     ncg_lower_push(out, lea);
                 }
                 for (int v = 0; v < out->n_vregs; v++) {
-                    emit_load_vreg(out, NCG_REG_RAX, v);
+                    emit_load_vreg(out, tr_ret(), v);
                     NcgInst st; memset(&st,0,sizeof(st));
-                    st.op = NCG_OP_MOV_MR; st.src = NCG_REG_RAX; st.base = NCG_REG_RCX;
+                    st.op = NCG_OP_MOV_MR; st.src = tr_ret(); st.base = tr_s1();
                     st.disp = v * 8;
                     ncg_lower_push(out, st);
                 }
                 {
                     NcgInst lea; memset(&lea,0,sizeof(lea));
-                    lea.op = NCG_OP_LEA_RIP; lea.dst = NCG_REG_RCX; lea.sym = strdup(stname);
+                    lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = strdup(stname);
                     ncg_lower_push(out, lea);
                 }
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, yidx));
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), yidx));
                 {
                     NcgInst st; memset(&st,0,sizeof(st));
-                    st.op = NCG_OP_MOV_MR; st.src = NCG_REG_RAX; st.base = NCG_REG_RCX; st.disp = 0;
+                    st.op = NCG_OP_MOV_MR; st.src = tr_ret(); st.base = tr_s1(); st.disp = 0;
                     ncg_lower_push(out, st);
                 }
                 if (in->a >= 0)
-                    emit_load_vreg(out, NCG_REG_RAX, in->a);
+                    emit_load_vreg(out, tr_ret(), in->a);
                 else
-                    ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                    ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                 {
-                    int sm = out->callee_save_mask & 0x1f;
-                    static const NcgReg cs[] = {NCG_REG_RBX,NCG_REG_R12,NCG_REG_R13,NCG_REG_R14,NCG_REG_R15};
+                    int sm = out->callee_save_mask;
                     int slot = out->frame_slots;
-                    for (int ci = 0; ci < 5; ci++) {
+                    for (int ci = 0; ci < tr_callee_n() && ci < 12; ci++) {
                         if (!(sm & (1 << ci))) continue;
                         NcgInst ld; memset(&ld,0,sizeof(ld));
-                        ld.op = NCG_OP_MOV_RM; ld.dst = cs[ci]; ld.base = NCG_REG_RBP;
+                        ld.op = NCG_OP_MOV_RM; ld.dst = tr_callee(ci); ld.base = tr_fp();
                         ld.disp = -8 * (slot + 1);
                         ncg_lower_push(out, ld);
                         slot++;
                     }
-                    ncg_lower_push(out, ncg_inst_mov_rr(NCG_REG_RSP, NCG_REG_RBP));
-                    ncg_lower_push(out, ncg_inst_pop(NCG_REG_RBP));
+                    ncg_lower_push(out, ncg_inst_mov_rr(tr_sp(), tr_fp()));
+                    ncg_lower_push(out, ncg_inst_pop(tr_fp()));
                     ncg_lower_push(out, ncg_inst_ret());
                 }
                 break;
@@ -519,12 +557,12 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             }
             case IR_IMM:
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, in->imm));
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), in->imm));
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             case IR_COPY:
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_load_vreg(out, tr_ret(), in->a);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             case IR_ADD:
                 emit_binop_rr(out, NCG_OP_ADD_RR, in->dst, in->a, in->b);
@@ -554,58 +592,58 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 //
                 // Logical not: x == 0 ? 1 : 0
                 //
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
+                emit_load_vreg(out, tr_ret(), in->a);
                 {
                     NcgInst te; memset(&te, 0, sizeof(te));
-                    te.op = NCG_OP_TEST_RR; te.dst = NCG_REG_RAX; te.src = NCG_REG_RAX;
+                    te.op = NCG_OP_TEST_RR; te.dst = tr_ret(); te.src = tr_ret();
                     ncg_lower_push(out, te);
                 }
                 int lab1 = ++out->max_label;
                 int labd = ++out->max_label;
                 ncg_lower_push(out, ncg_inst_jz(lab1));
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                 ncg_lower_push(out, ncg_inst_jmp(labd));
                 ncg_lower_push(out, ncg_inst_label(lab1));
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 1));
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 1));
                 ncg_lower_push(out, ncg_inst_label(labd));
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_SHL:
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                emit_load_vreg(out, NCG_REG_RCX, in->b);
+                emit_load_vreg(out, tr_ret(), in->a);
+                emit_load_vreg(out, tr_s1(), in->b);
                 {
                     NcgInst sh;
                     memset(&sh, 0, sizeof(sh));
                     sh.op = NCG_OP_SHL_RC;
-                    sh.dst = NCG_REG_RAX;
+                    sh.dst = tr_ret();
                     ncg_lower_push(out, sh);
                 }
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             case IR_SHR:
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                emit_load_vreg(out, NCG_REG_RCX, in->b);
+                emit_load_vreg(out, tr_ret(), in->a);
+                emit_load_vreg(out, tr_s1(), in->b);
                 {
                     NcgInst sh;
                     memset(&sh, 0, sizeof(sh));
                     //logical right shift via SAR for signed ints matching language >> on int
                     sh.op = NCG_OP_SAR_RC;
-                    sh.dst = NCG_REG_RAX;
+                    sh.dst = tr_ret();
                     ncg_lower_push(out, sh);
                 }
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             case IR_DIV:
             case IR_MOD: {
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                emit_load_vreg(out, NCG_REG_RCX, in->b);
+                emit_load_vreg(out, tr_ret(), in->a);
+                emit_load_vreg(out, tr_s1(), in->b);
                 //
                 // Division by zero -> runtime trap
                 //
                 {
                     NcgInst te; memset(&te, 0, sizeof(te));
-                    te.op = NCG_OP_TEST_RR; te.dst = NCG_REG_RCX; te.src = NCG_REG_RCX;
+                    te.op = NCG_OP_TEST_RR; te.dst = tr_s1(); te.src = tr_s1();
                     ncg_lower_push(out, te);
                 }
                 int lab_ok = ++out->max_label;
@@ -623,10 +661,10 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     NcgInst d;
                     memset(&d, 0, sizeof(d));
                     d.op = NCG_OP_IDIV;
-                    d.dst = NCG_REG_RCX;
+                    d.dst = tr_s1();
                     ncg_lower_push(out, d);
                 }
-                emit_store_vreg(out, in->dst, in->op == IR_MOD ? NCG_REG_RDX : NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, in->op == IR_MOD ? tr_arg(2) : tr_ret());
                 break;
             }
             case IR_CMPEQ:
@@ -649,39 +687,39 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             case IR_AND: {
                 
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                emit_load_vreg(out, NCG_REG_RCX, in->b);
-                NcgInst t1 = { .op = NCG_OP_TEST_RR, .dst = NCG_REG_RAX, .src = NCG_REG_RAX };
+                emit_load_vreg(out, tr_ret(), in->a);
+                emit_load_vreg(out, tr_s1(), in->b);
+                NcgInst t1 = { .op = NCG_OP_TEST_RR, .dst = tr_ret(), .src = tr_ret() };
                 ncg_lower_push(out, t1);
                 int lab0 = ++out->max_label, labd = ++out->max_label;
                 ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JZ_REL, .label_id = lab0 });
-                NcgInst t2 = { .op = NCG_OP_TEST_RR, .dst = NCG_REG_RCX, .src = NCG_REG_RCX };
+                NcgInst t2 = { .op = NCG_OP_TEST_RR, .dst = tr_s1(), .src = tr_s1() };
                 ncg_lower_push(out, t2);
                 ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JZ_REL, .label_id = lab0 });
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 1));
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 1));
                 ncg_lower_push(out, ncg_inst_jmp(labd));
                 ncg_lower_push(out, ncg_inst_label(lab0));
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                 ncg_lower_push(out, ncg_inst_label(labd));
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_OR: {
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                emit_load_vreg(out, NCG_REG_RCX, in->b);
-                NcgInst t1 = { .op = NCG_OP_TEST_RR, .dst = NCG_REG_RAX, .src = NCG_REG_RAX };
+                emit_load_vreg(out, tr_ret(), in->a);
+                emit_load_vreg(out, tr_s1(), in->b);
+                NcgInst t1 = { .op = NCG_OP_TEST_RR, .dst = tr_ret(), .src = tr_ret() };
                 ncg_lower_push(out, t1);
                 int lab1 = ++out->max_label, labd = ++out->max_label;
                 ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JNZ_REL, .label_id = lab1 });
-                NcgInst t2 = { .op = NCG_OP_TEST_RR, .dst = NCG_REG_RCX, .src = NCG_REG_RCX };
+                NcgInst t2 = { .op = NCG_OP_TEST_RR, .dst = tr_s1(), .src = tr_s1() };
                 ncg_lower_push(out, t2);
                 ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JNZ_REL, .label_id = lab1 });
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                 ncg_lower_push(out, ncg_inst_jmp(labd));
                 ncg_lower_push(out, ncg_inst_label(lab1));
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 1));
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 1));
                 ncg_lower_push(out, ncg_inst_label(labd));
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_JMP: {
@@ -690,16 +728,16 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             }
             case IR_JZ: {
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                NcgInst t = { .op = NCG_OP_TEST_RR, .dst = NCG_REG_RAX, .src = NCG_REG_RAX };
+                emit_load_vreg(out, tr_ret(), in->a);
+                NcgInst t = { .op = NCG_OP_TEST_RR, .dst = tr_ret(), .src = tr_ret() };
                 ncg_lower_push(out, t);
                 int lab = map_ir_label(fn, (int)in->imm, label_map, label_map_n);
                 ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JZ_REL, .label_id = lab });
                 break;
             }
             case IR_JNZ: {
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                NcgInst t = { .op = NCG_OP_TEST_RR, .dst = NCG_REG_RAX, .src = NCG_REG_RAX };
+                emit_load_vreg(out, tr_ret(), in->a);
+                NcgInst t = { .op = NCG_OP_TEST_RR, .dst = tr_ret(), .src = tr_ret() };
                 ncg_lower_push(out, t);
                 int lab = map_ir_label(fn, (int)in->imm, label_map, label_map_n);
                 ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JNZ_REL, .label_id = lab });
@@ -714,37 +752,36 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     char stname[128];
                     snprintf(stname, sizeof stname, "gen_%s_state", fn->name);
                     NcgInst lea; memset(&lea,0,sizeof(lea));
-                    lea.op = NCG_OP_LEA_RIP; lea.dst = NCG_REG_RCX; lea.sym = strdup(stname);
+                    lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = strdup(stname);
                     ncg_lower_push(out, lea);
-                    ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                    ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                     NcgInst st; memset(&st,0,sizeof(st));
-                    st.op = NCG_OP_MOV_MR; st.src = NCG_REG_RAX; st.base = NCG_REG_RCX; st.disp = 0;
+                    st.op = NCG_OP_MOV_MR; st.src = tr_ret(); st.base = tr_s1(); st.disp = 0;
                     ncg_lower_push(out, st);
                 }
                 if (in->a >= 0)
-                    emit_load_vreg(out, NCG_REG_RAX, in->a);
+                    emit_load_vreg(out, tr_ret(), in->a);
                 else
-                    ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                    ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                 if (in->imm >= 2) {
                     if (in->b >= 0)
-                        emit_load_vreg(out, NCG_REG_RDX, in->b);
+                        emit_load_vreg(out, tr_ret_hi(), in->b);
                     else
-                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RDX, 0));
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret_hi(), 0));
                 }
                 {
-                    int sm = out->callee_save_mask & 0x1f;
-                    static const NcgReg cs[] = {NCG_REG_RBX,NCG_REG_R12,NCG_REG_R13,NCG_REG_R14,NCG_REG_R15};
+                    int sm = out->callee_save_mask;
                     int slot = out->frame_slots;
-                    for (int ci = 0; ci < 5; ci++) {
+                    for (int ci = 0; ci < tr_callee_n() && ci < 12; ci++) {
                         if (!(sm & (1 << ci))) continue;
                         NcgInst ld; memset(&ld,0,sizeof(ld));
-                        ld.op = NCG_OP_MOV_RM; ld.dst = cs[ci]; ld.base = NCG_REG_RBP;
+                        ld.op = NCG_OP_MOV_RM; ld.dst = tr_callee(ci); ld.base = tr_fp();
                         ld.disp = -8 * (slot + 1);
                         ncg_lower_push(out, ld);
                         slot++;
                     }
-                    ncg_lower_push(out, ncg_inst_mov_rr(NCG_REG_RSP, NCG_REG_RBP));
-                    ncg_lower_push(out, ncg_inst_pop(NCG_REG_RBP));
+                    ncg_lower_push(out, ncg_inst_mov_rr(tr_sp(), tr_fp()));
+                    ncg_lower_push(out, ncg_inst_pop(tr_fp()));
                     ncg_lower_push(out, ncg_inst_ret());
                 }
                 break;
@@ -760,13 +797,13 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     //
                     int base = (int)in->imm;
                     int alen = in->b;
-                    emit_load_vreg(out, NCG_REG_RAX, in->a);
+                    emit_load_vreg(out, tr_ret(), in->a);
                     //
                     // Bounds: 0 <= index < length, else __rmox_bounds
                     //
                     {
                         NcgInst cmp; memset(&cmp,0,sizeof(cmp));
-                        cmp.op = NCG_OP_CMP_RI; cmp.dst = NCG_REG_RAX; cmp.imm = alen;
+                        cmp.op = NCG_OP_CMP_RI; cmp.dst = tr_ret(); cmp.imm = alen;
                         ncg_lower_push(out, cmp);
                     }
                     int lab_ok = ++out->max_label;
@@ -782,32 +819,32 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     ncg_lower_push(out, ncg_inst_label(lab_ok));
                     {
                         NcgInst sh; memset(&sh,0,sizeof(sh));
-                        sh.op = NCG_OP_SHL_RI; sh.dst = NCG_REG_RAX; sh.imm = 3;
+                        sh.op = NCG_OP_SHL_RI; sh.dst = tr_ret(); sh.imm = 3;
                         ncg_lower_push(out, sh);
                     }
                     {
                         NcgInst lea; memset(&lea,0,sizeof(lea));
-                        lea.op = NCG_OP_LEA; lea.dst = NCG_REG_RCX; lea.base = NCG_REG_RBP;
+                        lea.op = NCG_OP_LEA; lea.dst = tr_s1(); lea.base = tr_fp();
                         //array storage is consecutive locals at [rbp-8*(vreg+1)]
                         lea.disp = -8 * (base + 1);
                         ncg_lower_push(out, lea);
                     }
                     {
                         NcgInst ad; memset(&ad,0,sizeof(ad));
-                        ad.op = NCG_OP_ADD_RR; ad.dst = NCG_REG_RCX; ad.src = NCG_REG_RAX;
+                        ad.op = NCG_OP_ADD_RR; ad.dst = tr_s1(); ad.src = tr_ret();
                         ncg_lower_push(out, ad);
                     }
                     {
                         NcgInst ld; memset(&ld,0,sizeof(ld));
-                        ld.op = NCG_OP_MOV_RM; ld.dst = NCG_REG_RAX; ld.base = NCG_REG_RCX; ld.disp = 0;
+                        ld.op = NCG_OP_MOV_RM; ld.dst = tr_ret(); ld.base = tr_s1(); ld.disp = 0;
                         ncg_lower_push(out, ld);
                     }
-                    emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                    emit_store_vreg(out, in->dst, tr_ret());
                 } else {
-                    emit_load_vreg(out, NCG_REG_RAX, in->a);
+                    emit_load_vreg(out, tr_ret(), in->a);
                     if (in->imm != 0) {
                         NcgInst ad; memset(&ad,0,sizeof(ad));
-                        ad.op = NCG_OP_ADD_RI; ad.dst = NCG_REG_RAX; ad.imm = in->imm;
+                        ad.op = NCG_OP_ADD_RI; ad.dst = tr_ret(); ad.imm = in->imm;
                         ncg_lower_push(out, ad);
                     }
                     {
@@ -816,31 +853,31 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                             ld.op = NCG_OP_MOVZX8_RM;
                         else
                             ld.op = NCG_OP_MOV_RM;
-                        ld.dst = NCG_REG_RCX; ld.base = NCG_REG_RAX; ld.disp = 0;
+                        ld.dst = tr_s1(); ld.base = tr_ret(); ld.disp = 0;
                         ncg_lower_push(out, ld);
                     }
-                    emit_store_vreg(out, in->dst, NCG_REG_RCX);
+                    emit_store_vreg(out, in->dst, tr_s1());
                 }
                 break;
             case IR_STORE:
                 if (in->name && strcmp(in->name, "ptr") == 0) {
-                    emit_load_vreg(out, NCG_REG_RAX, in->a);
-                    emit_load_vreg(out, NCG_REG_RCX, in->b);
+                    emit_load_vreg(out, tr_ret(), in->a);
+                    emit_load_vreg(out, tr_s1(), in->b);
                     {
                         NcgInst st; memset(&st,0,sizeof(st));
-                        st.op = NCG_OP_MOV_MR; st.src = NCG_REG_RCX; st.base = NCG_REG_RAX; st.disp = 0;
+                        st.op = NCG_OP_MOV_MR; st.src = tr_s1(); st.base = tr_ret(); st.disp = 0;
                         ncg_lower_push(out, st);
                     }
                 } else {
                     int base = (int)in->imm;
                     int alen = (in->name && in->name[0]) ? atoi(in->name) : 0;
-                    emit_load_vreg(out, NCG_REG_RAX, in->a);
+                    emit_load_vreg(out, tr_ret(), in->a);
                     //
                     // Array store bounds: same as IR_LOAD (0 <= idx < alen).
                     //
                     if (alen > 0) {
                         NcgInst cmp; memset(&cmp,0,sizeof(cmp));
-                        cmp.op = NCG_OP_CMP_RI; cmp.dst = NCG_REG_RAX; cmp.imm = alen;
+                        cmp.op = NCG_OP_CMP_RI; cmp.dst = tr_ret(); cmp.imm = alen;
                         ncg_lower_push(out, cmp);
                         int lab_ok = ++out->max_label;
                         int lab_bad = ++out->max_label;
@@ -855,24 +892,24 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     }
                     {
                         NcgInst sh; memset(&sh,0,sizeof(sh));
-                        sh.op = NCG_OP_SHL_RI; sh.dst = NCG_REG_RAX; sh.imm = 3;
+                        sh.op = NCG_OP_SHL_RI; sh.dst = tr_ret(); sh.imm = 3;
                         ncg_lower_push(out, sh);
                     }
                     {
                         NcgInst lea; memset(&lea,0,sizeof(lea));
-                        lea.op = NCG_OP_LEA; lea.dst = NCG_REG_RCX; lea.base = NCG_REG_RBP;
+                        lea.op = NCG_OP_LEA; lea.dst = tr_s1(); lea.base = tr_fp();
                         lea.disp = -8 * (base + 1);
                         ncg_lower_push(out, lea);
                     }
                     {
                         NcgInst ad; memset(&ad,0,sizeof(ad));
-                        ad.op = NCG_OP_ADD_RR; ad.dst = NCG_REG_RCX; ad.src = NCG_REG_RAX;
+                        ad.op = NCG_OP_ADD_RR; ad.dst = tr_s1(); ad.src = tr_ret();
                         ncg_lower_push(out, ad);
                     }
-                    emit_load_vreg(out, NCG_REG_RAX, in->b);
+                    emit_load_vreg(out, tr_ret(), in->b);
                     {
                         NcgInst st; memset(&st,0,sizeof(st));
-                        st.op = NCG_OP_MOV_MR; st.src = NCG_REG_RAX; st.base = NCG_REG_RCX; st.disp = 0;
+                        st.op = NCG_OP_MOV_MR; st.src = tr_ret(); st.base = tr_s1(); st.disp = 0;
                         ncg_lower_push(out, st);
                     }
                 }
@@ -885,21 +922,24 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 NcgInst lea;
                 memset(&lea, 0, sizeof(lea));
                 lea.op = NCG_OP_LEA;
-                lea.dst = NCG_REG_RAX;
-                lea.base = NCG_REG_RBP;
+                lea.dst = tr_ret();
+                lea.base = tr_fp();
                 lea.disp = vreg_home(v);
                 ncg_lower_push(out, lea);
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_ARG:
                 //collected at IR_CALL by scanning backwards
                 break;
             case IR_CALL: {
-                static const NcgReg argregs[6] = {
-                    NCG_REG_RDI, NCG_REG_RSI, NCG_REG_RDX,
-                    NCG_REG_RCX, NCG_REG_R8, NCG_REG_R9
-                };
+                NcgReg argregs[6];
+                argregs[0] = tr_arg(0);
+                argregs[1] = tr_arg(1);
+                argregs[2] = tr_arg(2);
+                argregs[3] = tr_arg(3);
+                argregs[4] = tr_arg(4);
+                argregs[5] = tr_arg(5);
                 int argc = (int)in->imm;
                 if (argc < 0) argc = 0;
                 int arg_v[64];
@@ -927,12 +967,12 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 int stack_pad = (stack_bytes % 16) ? 8 : 0;
                 if (stack_pad) {
                     NcgInst pad; memset(&pad, 0, sizeof(pad));
-                    pad.op = NCG_OP_SUB_RI; pad.dst = NCG_REG_RSP; pad.imm = stack_pad;
+                    pad.op = NCG_OP_SUB_RI; pad.dst = tr_sp(); pad.imm = stack_pad;
                     ncg_lower_push(out, pad);
                 }
                 for (int ai = arg_n - 1; ai >= 6; ai--) {
-                    emit_load_vreg(out, NCG_REG_RAX, arg_v[ai]);
-                    ncg_lower_push(out, ncg_inst_push(NCG_REG_RAX));
+                    emit_load_vreg(out, tr_ret(), arg_v[ai]);
+                    ncg_lower_push(out, ncg_inst_push(tr_ret()));
                 }
                 for (int ai = 0; ai < arg_n && ai < 6; ai++) {
                     emit_load_vreg(out, argregs[ai], arg_v[ai]);
@@ -947,18 +987,21 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 }
                 if (stack_bytes + stack_pad > 0) {
                     NcgInst ad; memset(&ad,0,sizeof(ad));
-                    ad.op = NCG_OP_ADD_RI; ad.dst = NCG_REG_RSP; ad.imm = stack_bytes + stack_pad;
+                    ad.op = NCG_OP_ADD_RI; ad.dst = tr_sp(); ad.imm = stack_bytes + stack_pad;
                     ncg_lower_push(out, ad);
                 }
                 if (in->dst >= 0)
-                    emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                    emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_CALL_INDIRECT: {
-                static const NcgReg argregs[6] = {
-                    NCG_REG_RDI, NCG_REG_RSI, NCG_REG_RDX,
-                    NCG_REG_RCX, NCG_REG_R8, NCG_REG_R9
-                };
+                NcgReg argregs[6];
+                argregs[0] = tr_arg(0);
+                argregs[1] = tr_arg(1);
+                argregs[2] = tr_arg(2);
+                argregs[3] = tr_arg(3);
+                argregs[4] = tr_arg(4);
+                argregs[5] = tr_arg(5);
                 int argc = (int)in->imm;
                 if (argc < 0) argc = 0;
                 int arg_v[64];
@@ -986,30 +1029,30 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 int stack_pad = (stack_bytes % 16) ? 8 : 0;
                 if (stack_pad) {
                     NcgInst pad; memset(&pad, 0, sizeof(pad));
-                    pad.op = NCG_OP_SUB_RI; pad.dst = NCG_REG_RSP; pad.imm = stack_pad;
+                    pad.op = NCG_OP_SUB_RI; pad.dst = tr_sp(); pad.imm = stack_pad;
                     ncg_lower_push(out, pad);
                 }
                 for (int ai = arg_n - 1; ai >= 6; ai--) {
-                    emit_load_vreg(out, NCG_REG_RAX, arg_v[ai]);
-                    ncg_lower_push(out, ncg_inst_push(NCG_REG_RAX));
+                    emit_load_vreg(out, tr_ret(), arg_v[ai]);
+                    ncg_lower_push(out, ncg_inst_push(tr_ret()));
                 }
                 for (int ai = 0; ai < arg_n && ai < 6; ai++)
                     emit_load_vreg(out, argregs[ai], arg_v[ai]);
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
+                emit_load_vreg(out, tr_ret(), in->a);
                 {
                     NcgInst call;
                     memset(&call, 0, sizeof(call));
                     call.op = NCG_OP_CALL_R;
-                    call.dst = NCG_REG_RAX;
+                    call.dst = tr_ret();
                     ncg_lower_push(out, call);
                 }
                 if (stack_bytes + stack_pad > 0) {
                     NcgInst ad; memset(&ad,0,sizeof(ad));
-                    ad.op = NCG_OP_ADD_RI; ad.dst = NCG_REG_RSP; ad.imm = stack_bytes + stack_pad;
+                    ad.op = NCG_OP_ADD_RI; ad.dst = tr_sp(); ad.imm = stack_bytes + stack_pad;
                     ncg_lower_push(out, ad);
                 }
                 if (in->dst >= 0)
-                    emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                    emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_LEA_FUNC: {
@@ -1017,10 +1060,10 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 NcgInst lea;
                 memset(&lea, 0, sizeof(lea));
                 lea.op = NCG_OP_LEA_RIP;
-                lea.dst = NCG_REG_RAX;
+                lea.dst = tr_ret();
                 lea.sym = in->name ? in->name : "";
                 ncg_lower_push(out, lea);
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_LEA_STR: {
@@ -1044,36 +1087,36 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 NcgInst lea;
                 memset(&lea, 0, sizeof(lea));
                 lea.op = NCG_OP_LEA_RIP;
-                lea.dst = NCG_REG_RAX;
+                lea.dst = tr_ret();
                 lea.sym = ncg_strdup(nm);
                 ncg_lower_push(out, lea);
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
-                            emit_load_vreg(out, NCG_REG_RAX, in->a);
-                emit_load_vreg(out, NCG_REG_RCX, in->b);
+                            emit_load_vreg(out, tr_ret(), in->a);
+                emit_load_vreg(out, tr_s1(), in->b);
                 {
                     NcgInst sh;
                     memset(&sh, 0, sizeof(sh));
                     sh.op = NCG_OP_SAR_RC;
-                    sh.dst = NCG_REG_RAX;
+                    sh.dst = tr_ret();
                     ncg_lower_push(out, sh);
                 }
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             case IR_FIMM:
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, (int64_t)(in->imm & 0xffffffffu)));
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), (int64_t)(in->imm & 0xffffffffu)));
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV: {
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                emit_load_vreg(out, NCG_REG_RCX, in->b);
+                emit_load_vreg(out, tr_ret(), in->a);
+                emit_load_vreg(out, tr_s1(), in->b);
                 {
                     NcgInst m0; memset(&m0,0,sizeof(m0));
-                    m0.op = NCG_OP_MOVD_XR; m0.dst = (NcgReg)0; m0.src = NCG_REG_RAX;
+                    m0.op = NCG_OP_MOVD_XR; m0.dst = (NcgReg)0; m0.src = tr_ret();
                     ncg_lower_push(out, m0);
                     NcgInst m1; memset(&m1,0,sizeof(m1));
-                    m1.op = NCG_OP_MOVD_XR; m1.dst = (NcgReg)1; m1.src = NCG_REG_RCX;
+                    m1.op = NCG_OP_MOVD_XR; m1.dst = (NcgReg)1; m1.src = tr_s1();
                     ncg_lower_push(out, m1);
                     NcgInst op; memset(&op,0,sizeof(op));
                     if (in->op == IR_FADD) op.op = NCG_OP_ADDSS;
@@ -1083,33 +1126,33 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     op.dst = (NcgReg)0; op.src = (NcgReg)1;
                     ncg_lower_push(out, op);
                     NcgInst mx; memset(&mx,0,sizeof(mx));
-                    mx.op = NCG_OP_MOVD_RX; mx.dst = NCG_REG_RAX; mx.src = (NcgReg)0;
+                    mx.op = NCG_OP_MOVD_RX; mx.dst = tr_ret(); mx.src = (NcgReg)0;
                     ncg_lower_push(out, mx);
                 }
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_FNEG: {
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RCX, (int64_t)0x80000000u));
+                emit_load_vreg(out, tr_ret(), in->a);
+                ncg_lower_push(out, ncg_inst_mov_ri(tr_s1(), (int64_t)0x80000000u));
                 {
                     NcgInst x; memset(&x,0,sizeof(x));
-                    x.op = NCG_OP_XOR_RR; x.dst = NCG_REG_RAX; x.src = NCG_REG_RCX;
+                    x.op = NCG_OP_XOR_RR; x.dst = tr_ret(); x.src = tr_s1();
                     ncg_lower_push(out, x);
                 }
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_FCMPEQ: case IR_FCMPNE: case IR_FCMPLT: case IR_FCMPLE:
             case IR_FCMPGT: case IR_FCMPGE: {
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
-                emit_load_vreg(out, NCG_REG_RCX, in->b);
+                emit_load_vreg(out, tr_ret(), in->a);
+                emit_load_vreg(out, tr_s1(), in->b);
                 {
                     NcgInst m0; memset(&m0,0,sizeof(m0));
-                    m0.op = NCG_OP_MOVD_XR; m0.dst = (NcgReg)0; m0.src = NCG_REG_RAX;
+                    m0.op = NCG_OP_MOVD_XR; m0.dst = (NcgReg)0; m0.src = tr_ret();
                     ncg_lower_push(out, m0);
                     NcgInst m1; memset(&m1,0,sizeof(m1));
-                    m1.op = NCG_OP_MOVD_XR; m1.dst = (NcgReg)1; m1.src = NCG_REG_RCX;
+                    m1.op = NCG_OP_MOVD_XR; m1.dst = (NcgReg)1; m1.src = tr_s1();
                     ncg_lower_push(out, m1);
                     NcgInst u; memset(&u,0,sizeof(u));
                     u.op = NCG_OP_UCOMISS; u.dst = (NcgReg)0; u.src = (NcgReg)1;
@@ -1145,64 +1188,64 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                         // ordered and not equal already fell through as false; NE true on unordered
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_u));
-                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 1));
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 1));
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_t));
-                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 1));
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 1));
                         ncg_lower_push(out, ncg_inst_label(lab_d));
                     } else if (in->op == IR_FCMPEQ) {
-                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_u));
-                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_t));
-                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 1));
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 1));
                         ncg_lower_push(out, ncg_inst_label(lab_d));
                     } else {
                         // ordered compares: unordered -> false
-                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_u));
-                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_t));
-                        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 1));
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 1));
                         ncg_lower_push(out, ncg_inst_label(lab_d));
                     }
                 }
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_I2F: {
                 //int64 to float32 bits in vreg via cvtsi2ss + movd
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
+                emit_load_vreg(out, tr_ret(), in->a);
                 {
                     NcgInst c; memset(&c,0,sizeof(c));
-                    c.op = NCG_OP_CVTSI2SS; c.dst = (NcgReg)0; c.src = NCG_REG_RAX;
+                    c.op = NCG_OP_CVTSI2SS; c.dst = (NcgReg)0; c.src = tr_ret();
                     ncg_lower_push(out, c);
                 }
                 {
                     NcgInst mx; memset(&mx,0,sizeof(mx));
-                    mx.op = NCG_OP_MOVD_RX; mx.dst = NCG_REG_RAX; mx.src = (NcgReg)0;
+                    mx.op = NCG_OP_MOVD_RX; mx.dst = tr_ret(); mx.src = (NcgReg)0;
                     ncg_lower_push(out, mx);
                 }
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             case IR_F2I: {
-                emit_load_vreg(out, NCG_REG_RAX, in->a);
+                emit_load_vreg(out, tr_ret(), in->a);
                 {
                     NcgInst m0; memset(&m0,0,sizeof(m0));
-                    m0.op = NCG_OP_MOVD_XR; m0.dst = (NcgReg)0; m0.src = NCG_REG_RAX;
+                    m0.op = NCG_OP_MOVD_XR; m0.dst = (NcgReg)0; m0.src = tr_ret();
                     ncg_lower_push(out, m0);
                 }
                 {
                     NcgInst c; memset(&c,0,sizeof(c));
-                    c.op = NCG_OP_CVTTSS2SI; c.dst = NCG_REG_RAX; c.src = (NcgReg)0;
+                    c.op = NCG_OP_CVTTSS2SI; c.dst = tr_ret(); c.src = (NcgReg)0;
                     ncg_lower_push(out, c);
                 }
-                emit_store_vreg(out, in->dst, NCG_REG_RAX);
+                emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
             default:
@@ -1217,21 +1260,20 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     for (int i = 0; i < fn->inst_count; i++)
         if (fn->insts[i].op == IR_RET) has_ret = 1;
     if (!has_ret) {
-        ncg_lower_push(out, ncg_inst_mov_ri(NCG_REG_RAX, 0));
+        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
         {
-                    int sm = out->callee_save_mask & 0x1f;
-                    static const NcgReg cs[] = {NCG_REG_RBX,NCG_REG_R12,NCG_REG_R13,NCG_REG_R14,NCG_REG_R15};
+                    int sm = out->callee_save_mask;
                     int slot = out->frame_slots;
-                    for (int ci = 0; ci < 5; ci++) {
+                    for (int ci = 0; ci < tr_callee_n() && ci < 12; ci++) {
                         if (!(sm & (1 << ci))) continue;
                         NcgInst ld; memset(&ld,0,sizeof(ld));
-                        ld.op = NCG_OP_MOV_RM; ld.dst = cs[ci]; ld.base = NCG_REG_RBP;
+                        ld.op = NCG_OP_MOV_RM; ld.dst = tr_callee(ci); ld.base = tr_fp();
                         ld.disp = -8 * (slot + 1);
                         ncg_lower_push(out, ld);
                         slot++;
                     }
-                    ncg_lower_push(out, ncg_inst_mov_rr(NCG_REG_RSP, NCG_REG_RBP));
-                    ncg_lower_push(out, ncg_inst_pop(NCG_REG_RBP));
+                    ncg_lower_push(out, ncg_inst_mov_rr(tr_sp(), tr_fp()));
+                    ncg_lower_push(out, ncg_inst_pop(tr_fp()));
                     ncg_lower_push(out, ncg_inst_ret());
                 }
     }
