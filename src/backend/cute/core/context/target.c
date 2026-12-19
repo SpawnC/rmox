@@ -25,6 +25,7 @@ void ncg_target_init_x86_64(NcgTarget *out) {
     out->encode = ncg_x86_encode;
     out->reg_name = x86_reg_name;
     out->r_ret = NCG_REG_RAX;
+    out->r_ret_hi = NCG_REG_RDX;
     out->r_scratch0 = NCG_REG_RAX;
     out->r_scratch1 = NCG_REG_RCX;
     out->r_fp = NCG_REG_RBP;
@@ -35,6 +36,21 @@ void ncg_target_init_x86_64(NcgTarget *out) {
     out->r_arg[3] = NCG_REG_RCX;
     out->r_arg[4] = NCG_REG_R8;
     out->r_arg[5] = NCG_REG_R9;
+    // callee-saved preserved in prologue/epilogue
+    out->r_callee[0] = NCG_REG_RBX;
+    out->r_callee[1] = NCG_REG_R12;
+    out->r_callee[2] = NCG_REG_R13;
+    out->r_callee[3] = NCG_REG_R14;
+    out->r_callee[4] = NCG_REG_R15;
+    out->n_callee = 5;
+    //
+    // RA pool: caller-saved only, not ret/scratch0/scratch1/args.
+    // R10/R11 survive simple blocks without call clobber in leaf-ish code;
+    // after CALL they are redefined on next load from home if needed.
+    //
+    out->r_ra_pool[0] = NCG_REG_R10;
+    out->r_ra_pool[1] = NCG_REG_R11;
+    out->n_ra_pool = 2;
 }
 
 void ncg_target_init_aarch64(NcgTarget *out) {
@@ -48,17 +64,22 @@ void ncg_target_init_aarch64(NcgTarget *out) {
     out->name = "aarch64";
     out->encode = NULL;
     out->reg_name = NULL;
-    //
-    // Map through the same NcgReg index space for now: 0..15 ≈ x0..x15
-    // until a dedicated AArch64 reg enum exists.
-    //
-    out->r_ret = (NcgReg)0;       // x0
+    out->r_ret = (NcgReg)0;
+    out->r_ret_hi = (NcgReg)1;
     out->r_scratch0 = (NcgReg)0;
-    out->r_scratch1 = (NcgReg)1;  // x1
-    out->r_fp = (NcgReg)29;       // x29
-    out->r_sp = (NcgReg)31;       // sp
+    out->r_scratch1 = (NcgReg)1;
+    out->r_fp = (NcgReg)29;
+    out->r_sp = (NcgReg)31;
     for (int i = 0; i < 8; i++)
         out->r_arg[i] = (NcgReg)i;
+    // callee-saved x19-x28
+    for (int i = 0; i < 10; i++)
+        out->r_callee[i] = (NcgReg)(19 + i);
+    out->n_callee = 10;
+    // RA pool: x9-x15 (caller-saved temps)
+    for (int i = 0; i < 7; i++)
+        out->r_ra_pool[i] = (NcgReg)(9 + i);
+    out->n_ra_pool = 7;
 }
 
 const char *ncg_target_name(const NcgTarget *t) {
