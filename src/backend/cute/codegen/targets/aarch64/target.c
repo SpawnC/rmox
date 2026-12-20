@@ -24,3 +24,7 @@ const NcgTarget *ncg_target_aarch64(void) {
     }
     return &g_a64;
 }
+
+void ncg_target_select_aarch64(void) {
+    ncg_target_set(ncg_target_aarch64());
+}
