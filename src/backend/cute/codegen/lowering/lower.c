@@ -4,8 +4,14 @@
 // Role: IR function to NcgInst sequence (native lowering).
 // Stack homes [rbp-8*(v+1)], SysV calls, generators, floats, bounds.
 //
+// expose POSIX under -std=c11
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include <stdlib.h>
 #include <string.h>
+#include "../../include/cute/machine.h"
 #include <stdio.h>
 #include "asm_native.h"
 
@@ -195,7 +201,16 @@ static void ncg_regalloc(NcgLowerResult *r, const IrFunc *fn) {
     // callee-save prologue. Default remains all-stack homes until
     // every emit path is proven free of hidden clobbers (IDIV etc).
     //
-    if (getenv("RMOX_RA") && getenv("RMOX_RA")[0] == '1') {
+    //
+    // Phys assignment OFF by default: linear-scan still miscompiles
+    // nested loops / multi-live ranges. RMOX_RA=1 enables it for experiments.
+    //
+    int use_phys = 0;
+    {
+        const char *e = getenv("RMOX_RA");
+        if (e && e[0] == '1') use_phys = 1;
+    }
+    if (use_phys) {
         r->vreg_map = ra.vreg_map;
         r->spill_count = ra.spill_count;
         ra.vreg_map = NULL;
@@ -376,7 +391,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
         snprintf(svname, sizeof svname, "gen_%s_save", fn->name);
         {
             NcgInst lea; memset(&lea,0,sizeof(lea));
-            lea.op = NCG_OP_LEA_RIP; lea.dst = tr_ret(); lea.sym = strdup(stname);
+            lea.op = NCG_OP_LEA_RIP; lea.dst = tr_ret(); lea.sym = ncg_strdup(stname);
             ncg_lower_push(out, lea);
         }
         {
@@ -393,7 +408,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
         ncg_lower_push(out, ncg_inst_jz(lab_body));
         {
             NcgInst lea; memset(&lea,0,sizeof(lea));
-            lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = strdup(svname);
+            lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = ncg_strdup(svname);
             ncg_lower_push(out, lea);
         }
         for (int v = 0; v < out->n_vregs; v++) {
@@ -508,7 +523,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 snprintf(svname, sizeof svname, "gen_%s_save", fnn);
                 {
                     NcgInst lea; memset(&lea,0,sizeof(lea));
-                    lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = strdup(svname);
+                    lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = ncg_strdup(svname);
                     ncg_lower_push(out, lea);
                 }
                 for (int v = 0; v < out->n_vregs; v++) {
@@ -520,7 +535,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 }
                 {
                     NcgInst lea; memset(&lea,0,sizeof(lea));
-                    lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = strdup(stname);
+                    lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = ncg_strdup(stname);
                     ncg_lower_push(out, lea);
                 }
                 ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), yidx));
@@ -617,6 +632,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     memset(&sh, 0, sizeof(sh));
                     sh.op = NCG_OP_SHL_RC;
                     sh.dst = tr_ret();
+                    sh.src = tr_s1();
                     ncg_lower_push(out, sh);
                 }
                 emit_store_vreg(out, in->dst, tr_ret());
@@ -627,20 +643,21 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 {
                     NcgInst sh;
                     memset(&sh, 0, sizeof(sh));
-                    //logical right shift via SAR for signed ints matching language >> on int
                     sh.op = NCG_OP_SAR_RC;
                     sh.dst = tr_ret();
+                    sh.src = tr_s1();
                     ncg_lower_push(out, sh);
                 }
                 emit_store_vreg(out, in->dst, tr_ret());
                 break;
             case IR_DIV:
             case IR_MOD: {
+                //
+                // x86: CQO+IDIV use RDX:RAX. Dividend in r_ret, divisor in r_scratch1.
+                // Remainder lands in r_ret_hi. Neither r_ret_hi nor r_ret is in the RA pool.
+                //
                 emit_load_vreg(out, tr_ret(), in->a);
                 emit_load_vreg(out, tr_s1(), in->b);
-                //
-                // Division by zero -> runtime trap
-                //
                 {
                     NcgInst te; memset(&te, 0, sizeof(te));
                     te.op = NCG_OP_TEST_RR; te.dst = tr_s1(); te.src = tr_s1();
@@ -662,9 +679,10 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     memset(&d, 0, sizeof(d));
                     d.op = NCG_OP_IDIV;
                     d.dst = tr_s1();
+                    d.src = tr_s1();
                     ncg_lower_push(out, d);
                 }
-                emit_store_vreg(out, in->dst, in->op == IR_MOD ? tr_arg(2) : tr_ret());
+                emit_store_vreg(out, in->dst, in->op == IR_MOD ? tr_ret_hi() : tr_ret());
                 break;
             }
             case IR_CMPEQ:
@@ -745,20 +763,24 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
             }
             case IR_RET:
                 //
-                // Single value in RAX. Multi-field structs use RAX + RDX
-                // when imm >= 2 (same convention as emit.c).
+                // Return path:
+                // 1) optional gen state clear
+                // 2) stash return vreg into ret reg (RAX/x0) and optional hi
+                // 3) restore callee-saves (must not clobber ret reg)
+                // 4) tear frame and RET
                 //
                 if (fn->is_gen && fn->name) {
                     char stname[128];
                     snprintf(stname, sizeof stname, "gen_%s_state", fn->name);
                     NcgInst lea; memset(&lea,0,sizeof(lea));
-                    lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = strdup(stname);
+                    lea.op = NCG_OP_LEA_RIP; lea.dst = tr_s1(); lea.sym = ncg_strdup(stname);
                     ncg_lower_push(out, lea);
                     ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                     NcgInst st; memset(&st,0,sizeof(st));
                     st.op = NCG_OP_MOV_MR; st.src = tr_ret(); st.base = tr_s1(); st.disp = 0;
                     ncg_lower_push(out, st);
                 }
+                // load return value into ABI return register first
                 if (in->a >= 0)
                     emit_load_vreg(out, tr_ret(), in->a);
                 else
@@ -770,10 +792,15 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                         ncg_lower_push(out, ncg_inst_mov_ri(tr_ret_hi(), 0));
                 }
                 {
+                    // spill return value to a stack temp if any callee-save
+                    // reg equals ret (should not), then restore callees
                     int sm = out->callee_save_mask;
                     int slot = out->frame_slots;
                     for (int ci = 0; ci < tr_callee_n() && ci < 12; ci++) {
                         if (!(sm & (1 << ci))) continue;
+                        // skip if would clobber return reg
+                        if (tr_callee(ci) == tr_ret() || tr_callee(ci) == tr_ret_hi())
+                            continue;
                         NcgInst ld; memset(&ld,0,sizeof(ld));
                         ld.op = NCG_OP_MOV_RM; ld.dst = tr_callee(ci); ld.base = tr_fp();
                         ld.disp = -8 * (slot + 1);
