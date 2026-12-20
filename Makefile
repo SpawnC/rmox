@@ -37,6 +37,7 @@ NCG_SRC = \
 	src/backend/cute/core/utils/buffer.c \
 	src/backend/cute/core/utils/arena.c \
 	src/backend/cute/core/diagnostics/errors.c \
+	src/backend/cute/core/diagnostics/warnings.c \
 	src/backend/cute/core/context/context.c \
 	src/backend/cute/core/context/target.c \
 	src/backend/cute/codegen/machine/registers.c \
@@ -141,10 +142,10 @@ gc-test:
 	/tmp/gc_selftest
 
 cute-test:
-	$(CC) $(CFLAGS_COMMON) -I src -I src/backend/cute/include -I src/backend/cute/include/cute -O0 -D_POSIX_C_SOURCE=200809L \
+	$(CC) $(CFLAGS_COMMON) -I src -I src/backend/cute/include -I src/backend/cute/include/cute -O0 \
 		-o /tmp/ncg_encode_test $(NCG_SRC) src/backend/cute/tests/codegen/test_encode.c
 	/tmp/ncg_encode_test
-	$(CC) $(CFLAGS_COMMON) -I src -I src/backend/cute/include -I src/backend/cute/include/cute -O0 -D_POSIX_C_SOURCE=200809L \
+	$(CC) $(CFLAGS_COMMON) -I src -I src/backend/cute/include -I src/backend/cute/include/cute -O0 \
 		-o /tmp/ncg_lower_test $(NCG_SRC) src/backend/cute/tests/codegen/test_lower.c
 	/tmp/ncg_lower_test
 
