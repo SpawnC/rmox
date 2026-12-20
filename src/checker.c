@@ -1,6 +1,6 @@
 //checker.c
 //Role: light structural checks before full semantic analysis.
-// Ensures a main function exists and walks the AST for basic shape errors.
+//Ensures a main function exists and walks the AST for basic shape errors.
 
 #include "compiler.h"
 
