@@ -1,8 +1,6 @@
 //encode.c
-//
 // x86-64 byte encoder (targets/x86_64 only).
 // Registered as NcgTarget.encode. Mid-end uses ncg_encode() only.
-//
 #include <stdio.h>
 #include <string.h>
 #include "../../../include/cute/machine.h"
