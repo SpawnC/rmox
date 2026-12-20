@@ -1,10 +1,8 @@
 //encode.c
-//
 // AArch64 (ARM64) encoder for NcgInst.
 // Phys regs: NcgReg index maps to Xn (RAX->X0 ... R15->X15),
 // RSP->SP (31), RBP->X29 (FP). Mid-end is still x86-shaped;
 // this target encodes the same ops for AArch64 objects.
-//
 #include "../../../include/cute/machine.h"
 #include <stdint.h>
 
@@ -16,15 +14,32 @@ static void put_u32(NcgBuf *b, uint32_t w) {
 }
 
 static int xn(NcgReg r) {
+    //
+    // AArch64 phys index is the NcgReg integer value for this target.
+    // r_sp/r_fp are 31/29; do NOT map enum RSP/RBP (4/5) or x4/x5 break.
+    //
     int v = (int)r;
-    if (r == NCG_REG_RSP || v == 31) return 31;
-    if (r == NCG_REG_RBP || v == 29) return 29;
-    if (v >= 0 && v <= 30) return v;
+    if (v >= 0 && v <= 31) return v;
     return 0;
 }
 
 // MOV Xd, Xm  => ORR Xd, XZR, Xm
+// SP (31) is not a normal GPR in ORR/Rm: use ADD Xd, SP, #0 / ADD SP, Xm, #0
 static void enc_mov_rr(NcgBuf *b, int xd, int xm) {
+    if (xm == 31 && xd != 31) {
+        // MOV Xd, SP  => ADD Xd, SP, #0
+        put_u32(b, 0x910003E0u | (uint32_t)xd);
+        return;
+    }
+    if (xd == 31 && xm != 31) {
+        // MOV SP, Xm  => ADD SP, Xm, #0
+        put_u32(b, 0x9100001Fu | ((uint32_t)xm << 5));
+        return;
+    }
+    if (xd == 31 && xm == 31) {
+        put_u32(b, 0xD503201Fu); // NOP
+        return;
+    }
     put_u32(b, 0xAA0003E0u | ((uint32_t)xm << 16) | (uint32_t)xd);
 }
 
@@ -269,13 +284,21 @@ int ncg_aarch64_encode(NcgBuf *b, const NcgInst *ins) {
             enc_asr_imm(b, 2, 0, 63);
             return 0;
         case NCG_OP_PUSH: {
+            //
+            // Frame push: always 16-byte slot. When saving FP (x29),
+            // also save LR (x30) so recursive BL does not lose return addr.
+            //
             int r = xn(d);
             enc_sub_imm(b, 31, 31, 16);
             enc_str(b, r, 31, 0);
+            if (r == 29)
+                enc_str(b, 30, 31, 8);
             return 0;
         }
         case NCG_OP_POP: {
             int r = xn(d);
+            if (r == 29)
+                enc_ldr(b, 30, 31, 8);
             enc_ldr(b, r, 31, 0);
             enc_add_imm(b, 31, 31, 16);
             return 0;
@@ -304,7 +327,8 @@ int ncg_aarch64_encode(NcgBuf *b, const NcgInst *ins) {
             enc_bl(b);
             return 0;
         case NCG_OP_CALL_R:
-            enc_br(b, xd);
+            // BLR Xn — must set LR for return
+            put_u32(b, 0xD63F0000u | ((uint32_t)xd << 5));
             return 0;
         // condition codes: EQ=0 NE=1 CS=2 CC=3 MI=4 PL=5 VS=6 VC=7
         // HI=8 LS=9 GE=A LT=B GT=C LE=D
