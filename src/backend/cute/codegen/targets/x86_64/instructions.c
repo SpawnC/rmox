@@ -1,52 +1,63 @@
 //instructions.c
-#include "../../../include/cute/machine.h"
-#include <string.h>
+// Named opcode bytes for documentation, tests, and external tools.
+#include <stdint.h>
 
-NcgInst ncg_x64_mov_rr(NcgReg dst, NcgReg src) {
-    return ncg_inst_mov_rr(dst, src);
+const uint8_t NCG_X64_MOV_RR     = 0x8B;
+const uint8_t NCG_X64_MOV_RM     = 0x8B;
+const uint8_t NCG_X64_MOV_MR     = 0x89;
+const uint8_t NCG_X64_MOV_RI_RAX = 0xB8;
+const uint8_t NCG_X64_ADD_RR     = 0x01;
+const uint8_t NCG_X64_ADD_RI     = 0x81; 
+const uint8_t NCG_X64_SUB_RR     = 0x29;
+const uint8_t NCG_X64_SUB_RI     = 0x81; 
+const uint8_t NCG_X64_CMP_RR     = 0x39;
+const uint8_t NCG_X64_CMP_RI     = 0x81; 
+const uint8_t NCG_X64_TEST_RR    = 0x85;
+const uint8_t NCG_X64_AND_RR     = 0x21;
+const uint8_t NCG_X64_OR_RR      = 0x09;
+const uint8_t NCG_X64_XOR_RR     = 0x31;
+const uint8_t NCG_X64_IMUL_RR    = 0xAF; 
+const uint8_t NCG_X64_IDIV       = 0xF7; 
+const uint8_t NCG_X64_NEG        = 0xF7; 
+const uint8_t NCG_X64_NOT        = 0xF7; 
+const uint8_t NCG_X64_PUSH       = 0x50;
+const uint8_t NCG_X64_POP        = 0x58;
+const uint8_t NCG_X64_RET        = 0xC3;
+const uint8_t NCG_X64_CALL_REL   = 0xE8;
+const uint8_t NCG_X64_CALL_R     = 0xFF; 
+const uint8_t NCG_X64_JMP_REL    = 0xE9;
+const uint8_t NCG_X64_JMP_R      = 0xFF; 
+const uint8_t NCG_X64_JCC_NEAR   = 0x80; 
+const uint8_t NCG_X64_LEA        = 0x8D;
+const uint8_t NCG_X64_CQO        = 0x99; 
+const uint8_t NCG_X64_SHL_RI     = 0xC1; 
+const uint8_t NCG_X64_SAR_RI     = 0xC1; 
+const uint8_t NCG_X64_SYSCALL_0F = 0x05; 
+const uint8_t NCG_X64_NOP        = 0x90;
+const uint8_t NCG_X64_INT3       = 0xCC;
+const uint8_t NCG_X64_REX_W      = 0x48;
+const uint8_t NCG_X64_CC_O  = 0x0;
+const uint8_t NCG_X64_CC_NO = 0x1;
+const uint8_t NCG_X64_CC_B  = 0x2;
+const uint8_t NCG_X64_CC_AE = 0x3;
+const uint8_t NCG_X64_CC_E  = 0x4;
+const uint8_t NCG_X64_CC_NE = 0x5;
+const uint8_t NCG_X64_CC_BE = 0x6;
+const uint8_t NCG_X64_CC_A  = 0x7;
+const uint8_t NCG_X64_CC_S  = 0x8;
+const uint8_t NCG_X64_CC_NS = 0x9;
+const uint8_t NCG_X64_CC_P  = 0xA;
+const uint8_t NCG_X64_CC_NP = 0xB;
+const uint8_t NCG_X64_CC_L  = 0xC;
+const uint8_t NCG_X64_CC_GE = 0xD;
+const uint8_t NCG_X64_CC_LE = 0xE;
+const uint8_t NCG_X64_CC_G  = 0xF;
+
+int ncg_x64_opcode_is_jcc(uint8_t op) {
+    return op >= 0x80 && op <= 0x8F;
 }
 
-NcgInst ncg_x64_mov_ri(NcgReg dst, int64_t imm) {
-    return ncg_inst_mov_ri(dst, imm);
-}
-
-NcgInst ncg_x64_add_rr(NcgReg dst, NcgReg src) {
-    return ncg_inst_add_rr(dst, src);
-}
-
-NcgInst ncg_x64_sub_ri(NcgReg dst, int64_t imm) {
-    return ncg_inst_sub_ri(dst, imm);
-}
-
-NcgInst ncg_x64_push(NcgReg r) {
-    return ncg_inst_push(r);
-}
-
-NcgInst ncg_x64_pop(NcgReg r) {
-    return ncg_inst_pop(r);
-}
-
-NcgInst ncg_x64_ret(void) {
-    return ncg_inst_ret();
-}
-
-NcgInst ncg_x64_call_sym(const char *name) {
-    NcgInst i;
-    memset(&i, 0, sizeof(i));
-    i.op = NCG_OP_CALL_REL;
-    i.sym = name;
-    i.label_id = -1;
-    return i;
-}
-
-NcgInst ncg_x64_jmp(int label) {
-    return ncg_inst_jmp(label);
-}
-
-NcgInst ncg_x64_jz(int label) {
-    return ncg_inst_jz(label);
-}
-
-NcgInst ncg_x64_nop_label(int id) {
-    return ncg_inst_label(id);
+int ncg_x64_jcc_from_op(int ncg_op) {
+    (void)ncg_op;
+    return NCG_X64_CC_E;
 }
