@@ -12,3 +12,7 @@ const NcgTarget *ncg_target_x86_64(void) {
     }
     return &g_x86;
 }
+
+void ncg_target_select_x86_64(void) {
+    ncg_target_set(ncg_target_x86_64());
+}
