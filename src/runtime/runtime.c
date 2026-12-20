@@ -1,6 +1,6 @@
 //runtime.c
 //Role: host-side runtime used by some tool paths and tests.
-// Print, input, and raw allocation helpers (C implementation).
+//Print, input, and raw allocation helpers (C implementation).
 
 #include "runtime.h"
 
