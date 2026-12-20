@@ -1,21 +1,49 @@
 //checker.c
-
-//
-// Role: light structural checks before full semantic analysis.
+//Role: light structural checks before full semantic analysis.
 // Ensures a main function exists and walks the AST for basic shape errors.
-//
+
 #include "compiler.h"
+
 static bool has_main = false;
+
+static bool is_noncanonical_null(const char *name) {
+    if (!name || strlen(name) != 4) {
+        return false;
+    }
+
+    const bool matches_null =
+        (name[0] == 'n' || name[0] == 'N') &&
+        (name[1] == 'u' || name[1] == 'U') &&
+        (name[2] == 'l' || name[2] == 'L') &&
+        (name[3] == 'l' || name[3] == 'L');
+
+    return matches_null && strcmp(name, "null") != 0;
+}
+
+static void check_null_name(Compiler *c, AstNode *node,
+                            const char *name) {
+    if (!is_noncanonical_null(name)) {
+        return;
+    }
+
+    diag_moral(c, node, "r5", "It's not 1972 anymore");
+
+    c->error_count++;
+    c->had_error = true;
+}
+
 static void check_node(Compiler *c, AstNode *node) {
-    //
-    // Recurse through the tree. Flag when we see a function named main.
-    //
-    if (!node) return;
+    if (!node) {
+        return;
+    }
+
     switch (node->kind) {
         case AST_FUNC_DECL:
-            if (node->as.func.name && strcmp(node->as.func.name, "main") == 0) {
+            if (node->as.func.name &&
+                strcmp(node->as.func.name, "main") == 0) {
                 has_main = true;
             }
+
             check_node(c, node->as.func.body);
             break;
 
@@ -50,45 +78,17 @@ static void check_node(Compiler *c, AstNode *node) {
 
         case AST_STRUCT_DECL:
         case AST_ENUM_DECL:
+        case AST_LABEL:
             break;
 
         case AST_VAR_DECL:
         case AST_CONST_DECL:
-            if (node->as.var_decl.name) {
-                const char *nm = node->as.var_decl.name;
-                size_t nlen = strlen(nm);
-                if (nlen == 4 &&
-                    (nm[0] == 'n' || nm[0] == 'N') &&
-                    (nm[1] == 'u' || nm[1] == 'U') &&
-                    (nm[2] == 'l' || nm[2] == 'L') &&
-                    (nm[3] == 'l' || nm[3] == 'L') &&
-                    !(nm[0] == 'n' && nm[1] == 'u' && nm[2] == 'l' && nm[3] == 'l')) {
-                    diag_moral(c, node, "r5",
-                        "It's not 1972 anymore");
-                    c->error_count++;
-                    c->had_error = true;
-                }
-            }
-            if (node->as.var_decl.init)
-                check_node(c, node->as.var_decl.init);
+            check_null_name(c, node, node->as.var_decl.name);
+            check_node(c, node->as.var_decl.init);
             break;
 
         case AST_IDENT:
-            if (node->as.name) {
-                const char *nm = node->as.name;
-                size_t nlen = strlen(nm);
-                if (nlen == 4 &&
-                    (nm[0] == 'n' || nm[0] == 'N') &&
-                    (nm[1] == 'u' || nm[1] == 'U') &&
-                    (nm[2] == 'l' || nm[2] == 'L') &&
-                    (nm[3] == 'l' || nm[3] == 'L') &&
-                    !(nm[0] == 'n' && nm[1] == 'u' && nm[2] == 'l' && nm[3] == 'l')) {
-                    diag_moral(c, node, "r5",
-                        "It's not 1972 anymore");
-                    c->error_count++;
-                    c->had_error = true;
-                }
-            }
+            check_null_name(c, node, node->as.name);
             break;
 
         case AST_ASSIGN:
@@ -98,8 +98,10 @@ static void check_node(Compiler *c, AstNode *node) {
 
         case AST_CALL:
             check_node(c, node->as.call.callee);
-            for (int i = 0; i < node->as.call.arg_count; i++)
+
+            for (int i = 0; i < node->as.call.arg_count; i++) {
                 check_node(c, node->as.call.args[i]);
+            }
             break;
 
         case AST_BINARY:
@@ -117,10 +119,8 @@ static void check_node(Compiler *c, AstNode *node) {
             break;
 
         case AST_GOTO:
-            diag_moral(c, node, "r5", "goto is allowed but frowned upon - ne.");
-            break;
-
-        case AST_LABEL:
+            diag_moral(c, node, "r5",
+                       "goto is allowed but frowned upon - ne.");
             break;
 
         default:
@@ -130,14 +130,18 @@ static void check_node(Compiler *c, AstNode *node) {
 
 bool check_names(Compiler *c, AstNode *program) {
     has_main = false;
+
     check_node(c, program);
 
     if (!has_main) {
-        Token t = {0};
-        t.line = 1;
-        t.col  = 1;
-        error_at(c, &t, "missing main function");
+        Token token = {0};
+
+        token.line = 1;
+        token.col = 1;
+
+        error_at(c, &token, "missing main function");
         return false;
     }
+
     return c->error_count == 0;
 }
