@@ -1,10 +1,8 @@
 //semantic.c
-
-//
 // Role: types, symbols, and name resolution.
 // Builds the symbol table, checks call arity/types, GC function policy,
 // and rejects moral-error identifiers such as NULL.
-//
+//Ai assisted!
 #include "compiler.h"
 
 
