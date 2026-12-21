@@ -80,6 +80,7 @@ typedef struct {
     char   **param_names;
     bool     is_gen;
     bool     is_async;
+    bool     is_gc;
     int     *yield_labels;
     int      yield_count;
     int      ret_nfields;
