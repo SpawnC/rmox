@@ -336,31 +336,29 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     }
 
     
-    NcgReg argregs[6];
-    argregs[0] = tr_arg(0);
-    argregs[1] = tr_arg(1);
-    argregs[2] = tr_arg(2);
-    argregs[3] = tr_arg(3);
-    argregs[4] = tr_arg(4);
-    argregs[5] = tr_arg(5);
     //
-    // SysV: first 6 args in regs, rest at [rbp+16 + 8*k]
+    // Incoming args: first call_arg_regs in registers, rest on stack
+    // at [fp+16 + 8*k] (after saved fp[/lr] pair on both targets).
     //
     {
-        int narg = ncg_target_current()->call_arg_regs;
-        if (narg > 6) narg = 6;
-        for (int i = 0; i < fn->n_params && i < narg; i++)
+        int nreg = ncg_target_current()->call_arg_regs;
+        if (nreg < 0) nreg = 0;
+        if (nreg > 8) nreg = 8;
+        NcgReg argregs[8];
+        for (int i = 0; i < nreg; i++)
+            argregs[i] = tr_arg(i);
+        for (int i = 0; i < fn->n_params && i < nreg; i++)
             emit_store_vreg(out, i, argregs[i]);
-    }
-    for (int i = 6; i < fn->n_params; i++) {
-        NcgInst ld;
-        memset(&ld, 0, sizeof(ld));
-        ld.op = NCG_OP_MOV_RM;
-        ld.dst = tr_ret();
-        ld.base = tr_fp();
-        ld.disp = 16 + (i - 6) * 8;
-        ncg_lower_push(out, ld);
-        emit_store_vreg(out, i, tr_ret());
+        for (int i = nreg; i < fn->n_params; i++) {
+            NcgInst ld;
+            memset(&ld, 0, sizeof(ld));
+            ld.op = NCG_OP_MOV_RM;
+            ld.dst = tr_ret();
+            ld.base = tr_fp();
+            ld.disp = 16 + (i - nreg) * 8;
+            ncg_lower_push(out, ld);
+            emit_store_vreg(out, i, tr_ret());
+        }
     }
 
     int *label_map = NULL;
@@ -653,8 +651,9 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
             case IR_DIV:
             case IR_MOD: {
                 //
-                // x86: CQO+IDIV use RDX:RAX. Dividend in r_ret, divisor in r_scratch1.
-                // Remainder lands in r_ret_hi. Neither r_ret_hi nor r_ret is in the RA pool.
+                // Divide / modulo — target specific.
+                // x86_64: CQO + IDIV (quot RAX, rem RDX)
+                // aarch64: SDIV; mod via quot*divisor subtracted from dividend
                 //
                 emit_load_vreg(out, tr_ret(), in->a);
                 emit_load_vreg(out, tr_s1(), in->b);
@@ -673,16 +672,54 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     ncg_lower_push(out, call);
                 }
                 ncg_lower_push(out, ncg_inst_label(lab_ok));
-                ncg_lower_push(out, (NcgInst){ .op = NCG_OP_CQO });
-                {
-                    NcgInst d;
-                    memset(&d, 0, sizeof(d));
-                    d.op = NCG_OP_IDIV;
-                    d.dst = tr_s1();
-                    d.src = tr_s1();
-                    ncg_lower_push(out, d);
+                if (ncg_current_is_aarch64()) {
+                    // save dividend if we need remainder
+                    if (in->op == IR_MOD)
+                        ncg_lower_push(out, ncg_inst_mov_rr(tr_ret_hi(), tr_ret()));
+                    {
+                        // sdiv ret, ret, s1
+                        NcgInst d;
+                        memset(&d, 0, sizeof(d));
+                        d.op = NCG_OP_IDIV;
+                        d.dst = tr_ret();
+                        d.src = tr_s1();
+                        ncg_lower_push(out, d);
+                    }
+                    if (in->op == IR_MOD) {
+                        // rem = dividend - quot * divisor
+                        ncg_lower_push(out, ncg_inst_mov_rr(tr_s0(), tr_ret()));
+                        {
+                            NcgInst m;
+                            memset(&m, 0, sizeof(m));
+                            m.op = NCG_OP_IMUL_RR;
+                            m.dst = tr_s0();
+                            m.src = tr_s1();
+                            ncg_lower_push(out, m);
+                        }
+                        {
+                            NcgInst s;
+                            memset(&s, 0, sizeof(s));
+                            s.op = NCG_OP_SUB_RR;
+                            s.dst = tr_ret_hi();
+                            s.src = tr_s0();
+                            ncg_lower_push(out, s);
+                        }
+                        emit_store_vreg(out, in->dst, tr_ret_hi());
+                    } else {
+                        emit_store_vreg(out, in->dst, tr_ret());
+                    }
+                } else {
+                    ncg_lower_push(out, (NcgInst){ .op = NCG_OP_CQO });
+                    {
+                        NcgInst d;
+                        memset(&d, 0, sizeof(d));
+                        d.op = NCG_OP_IDIV;
+                        d.dst = tr_s1();
+                        d.src = tr_s1();
+                        ncg_lower_push(out, d);
+                    }
+                    emit_store_vreg(out, in->dst, in->op == IR_MOD ? tr_ret_hi() : tr_ret());
                 }
-                emit_store_vreg(out, in->dst, in->op == IR_MOD ? tr_ret_hi() : tr_ret());
                 break;
             }
             case IR_CMPEQ:
@@ -960,13 +997,12 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 //collected at IR_CALL by scanning backwards
                 break;
             case IR_CALL: {
-                NcgReg argregs[6];
-                argregs[0] = tr_arg(0);
-                argregs[1] = tr_arg(1);
-                argregs[2] = tr_arg(2);
-                argregs[3] = tr_arg(3);
-                argregs[4] = tr_arg(4);
-                argregs[5] = tr_arg(5);
+                int nreg_setup = ncg_target_current()->call_arg_regs;
+                if (nreg_setup < 0) nreg_setup = 0;
+                if (nreg_setup > 8) nreg_setup = 8;
+                NcgReg argregs[8];
+                for (int ari = 0; ari < nreg_setup; ari++)
+                    argregs[ari] = tr_arg(ari);
                 int argc = (int)in->imm;
                 if (argc < 0) argc = 0;
                 int arg_v[64];
@@ -985,11 +1021,13 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 }
                 if (argc > 0 && arg_n > argc) arg_n = argc;
                 if (argc > arg_n) arg_n = argc;
-                int stack_args = arg_n > 6 ? arg_n - 6 : 0;
+                int nreg = ncg_target_current()->call_arg_regs;
+                if (nreg < 0) nreg = 0;
+                if (nreg > 8) nreg = 8;
+                int stack_args = arg_n > nreg ? arg_n - nreg : 0;
                 int stack_bytes = stack_args * 8;
                 //
-                // Before call, RSP must be 16-byte aligned. One stack arg
-                // leaves RSP misaligned; push an extra pad qword then.
+                // ABI requires 16-byte SP alignment at call. Pad if needed.
                 //
                 int stack_pad = (stack_bytes % 16) ? 8 : 0;
                 if (stack_pad) {
@@ -997,11 +1035,11 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     pad.op = NCG_OP_SUB_RI; pad.dst = tr_sp(); pad.imm = stack_pad;
                     ncg_lower_push(out, pad);
                 }
-                for (int ai = arg_n - 1; ai >= 6; ai--) {
+                for (int ai = arg_n - 1; ai >= nreg; ai--) {
                     emit_load_vreg(out, tr_ret(), arg_v[ai]);
                     ncg_lower_push(out, ncg_inst_push(tr_ret()));
                 }
-                for (int ai = 0; ai < arg_n && ai < 6; ai++) {
+                for (int ai = 0; ai < arg_n && ai < nreg; ai++) {
                     emit_load_vreg(out, argregs[ai], arg_v[ai]);
                 }
                 {
@@ -1022,13 +1060,12 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             }
             case IR_CALL_INDIRECT: {
-                NcgReg argregs[6];
-                argregs[0] = tr_arg(0);
-                argregs[1] = tr_arg(1);
-                argregs[2] = tr_arg(2);
-                argregs[3] = tr_arg(3);
-                argregs[4] = tr_arg(4);
-                argregs[5] = tr_arg(5);
+                int nreg_setup = ncg_target_current()->call_arg_regs;
+                if (nreg_setup < 0) nreg_setup = 0;
+                if (nreg_setup > 8) nreg_setup = 8;
+                NcgReg argregs[8];
+                for (int ari = 0; ari < nreg_setup; ari++)
+                    argregs[ari] = tr_arg(ari);
                 int argc = (int)in->imm;
                 if (argc < 0) argc = 0;
                 int arg_v[64];
@@ -1047,11 +1084,13 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 }
                 if (argc > 0 && arg_n > argc) arg_n = argc;
                 if (argc > arg_n) arg_n = argc;
-                int stack_args = arg_n > 6 ? arg_n - 6 : 0;
+                int nreg = ncg_target_current()->call_arg_regs;
+                if (nreg < 0) nreg = 0;
+                if (nreg > 8) nreg = 8;
+                int stack_args = arg_n > nreg ? arg_n - nreg : 0;
                 int stack_bytes = stack_args * 8;
                 //
-                // Before call, RSP must be 16-byte aligned. One stack arg
-                // leaves RSP misaligned; push an extra pad qword then.
+                // ABI requires 16-byte SP alignment at call. Pad if needed.
                 //
                 int stack_pad = (stack_bytes % 16) ? 8 : 0;
                 if (stack_pad) {
@@ -1059,12 +1098,13 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     pad.op = NCG_OP_SUB_RI; pad.dst = tr_sp(); pad.imm = stack_pad;
                     ncg_lower_push(out, pad);
                 }
-                for (int ai = arg_n - 1; ai >= 6; ai--) {
+                for (int ai = arg_n - 1; ai >= nreg; ai--) {
                     emit_load_vreg(out, tr_ret(), arg_v[ai]);
                     ncg_lower_push(out, ncg_inst_push(tr_ret()));
                 }
-                for (int ai = 0; ai < arg_n && ai < 6; ai++)
+                for (int ai = 0; ai < arg_n && ai < nreg; ai++) {
                     emit_load_vreg(out, argregs[ai], arg_v[ai]);
+                }
                 emit_load_vreg(out, tr_ret(), in->a);
                 {
                     NcgInst call;
