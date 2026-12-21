@@ -1146,6 +1146,28 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 func_emit(f, IR_CALL, dst, -1, -1, 1, "assert");
                 return dst;
             }
+
+            //
+            // In gc functions heap ops go through the collector.
+            //
+            if (f && f->is_gc && fname &&
+                (strcmp(fname, "raw_alloc") == 0 || strcmp(fname, "add") == 0)) {
+                for (int ai = 0; ai < node->as.call.arg_count && ai < 6; ai++) {
+                    int av = lower_expr(c, m, f, node->as.call.args[ai]);
+                    func_emit(f, IR_ARG, -1, av, -1, ai, NULL);
+                }
+                int dst = new_vreg(f);
+                func_emit(f, IR_CALL, dst, -1, -1, node->as.call.arg_count, "gc_alloc");
+                return dst;
+            }
+            if (f && f->is_gc && fname && strcmp(fname, "raw_free") == 0) {
+                // free is a no-op under GC
+                if (node->as.call.arg_count >= 1)
+                    (void)lower_expr(c, m, f, node->as.call.args[0]);
+                int dst = new_vreg(f);
+                func_emit(f, IR_IMM, dst, -1, -1, 0, NULL);
+                return dst;
+            }
             if (fname && strcmp(fname, "abs") == 0 && node->as.call.arg_count == 1) {
                 int64_t cv;
                 if (const_eval(node->as.call.args[0], &cv)) {
@@ -1200,6 +1222,101 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 func_emit(f, IR_COPY, dst, L, -1, 0, NULL);
                 func_emit(f, IR_LABEL, -1, -1, -1, end, NULL);
                 return dst;
+            }
+
+
+            //
+            // print("%int", x) / print("a=%int b=%str\n", a, s)
+            // expands to print_int / print / print_str / print_char / print_float
+            // old print(s) and print_int(x) stay unchanged
+            //
+            if (fname && (strcmp(fname, "print") == 0 || strcmp(fname, "printf") == 0) &&
+                node->as.call.arg_count >= 2 &&
+                node->as.call.args[0] &&
+                node->as.call.args[0]->kind == AST_STRING_LIT) {
+                const char *fmt = node->as.call.args[0]->as.str_val
+                    ? node->as.call.args[0]->as.str_val : "";
+                int has_spec = 0;
+                for (const char *q = fmt; *q; q++) {
+                    if (q[0] == '%' && q[1]) {
+                        if (q[1] == '%') { q++; continue; }
+                        if (strncmp(q, "%int", 4) == 0 ||
+                            strncmp(q, "%str", 4) == 0 ||
+                            strncmp(q, "%char", 5) == 0 ||
+                            strncmp(q, "%float", 6) == 0 ||
+                            strncmp(q, "%d", 2) == 0) {
+                            has_spec = 1;
+                            break;
+                        }
+                    }
+                }
+                if (has_spec) {
+                    int argc = node->as.call.arg_count;
+                    int argi = 1;
+                    char chunk[512];
+                    int ci = 0;
+                    const char *p = fmt;
+                    while (*p) {
+                        if (p[0] == '%' && p[1]) {
+                            if (ci > 0) {
+                                chunk[ci] = 0;
+                                int sid = mod_string(m, chunk);
+                                int sr = new_vreg(f);
+                                func_emit(f, IR_LEA_STR, sr, -1, -1, sid, NULL);
+                                func_emit(f, IR_ARG, -1, sr, -1, 0, NULL);
+                                int tmp = new_vreg(f);
+                                func_emit(f, IR_CALL, tmp, -1, -1, 1, "print");
+                                ci = 0;
+                            }
+                            if (p[1] == '%') {
+                                int sid = mod_string(m, "%");
+                                int sr = new_vreg(f);
+                                func_emit(f, IR_LEA_STR, sr, -1, -1, sid, NULL);
+                                func_emit(f, IR_ARG, -1, sr, -1, 0, NULL);
+                                int tmp = new_vreg(f);
+                                func_emit(f, IR_CALL, tmp, -1, -1, 1, "print");
+                                p += 2;
+                                continue;
+                            }
+                            const char *calln = NULL;
+                            int adv = 0;
+                            if (strncmp(p, "%int", 4) == 0) { calln = "print_int"; adv = 4; }
+                            else if (strncmp(p, "%str", 4) == 0) { calln = "print_str"; adv = 4; }
+                            else if (strncmp(p, "%char", 5) == 0) { calln = "print_char"; adv = 5; }
+                            else if (strncmp(p, "%float", 6) == 0) { calln = "print_float"; adv = 6; }
+                            else if (strncmp(p, "%d", 2) == 0) { calln = "print_int"; adv = 2; }
+                            else {
+                                if (ci < (int)sizeof(chunk) - 1) chunk[ci++] = *p;
+                                p++;
+                                continue;
+                            }
+                            if (argi < argc && node->as.call.args[argi]) {
+                                int v = lower_expr(c, m, f, node->as.call.args[argi]);
+                                func_emit(f, IR_ARG, -1, v, -1, 0, NULL);
+                                int tmp = new_vreg(f);
+                                func_emit(f, IR_CALL, tmp, -1, -1, 1, calln);
+                                argi++;
+                            }
+                            p += adv;
+                            continue;
+                        }
+                        if (ci < (int)sizeof(chunk) - 1)
+                            chunk[ci++] = *p;
+                        p++;
+                    }
+                    if (ci > 0) {
+                        chunk[ci] = 0;
+                        int sid = mod_string(m, chunk);
+                        int sr = new_vreg(f);
+                        func_emit(f, IR_LEA_STR, sr, -1, -1, sid, NULL);
+                        func_emit(f, IR_ARG, -1, sr, -1, 0, NULL);
+                        int tmp = new_vreg(f);
+                        func_emit(f, IR_CALL, tmp, -1, -1, 1, "print");
+                    }
+                    int dst = new_vreg(f);
+                    func_emit(f, IR_IMM, dst, -1, -1, 0, NULL);
+                    return dst;
+                }
             }
 
                         //Two-phase call lowering: evaluate ALL args first (so nested
@@ -1332,6 +1449,15 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         arg_vs[arg_nslots++] = fr;
                     }
                     continue;
+                }
+                // array identifier: expand element vregs (pass-by-value)
+                if (arg && arg->kind == AST_IDENT) {
+                    int abase = 0, alen = 0;
+                    if (array_find(arg->as.name, &abase, &alen)) {
+                        for (int j = 0; j < alen && arg_nslots < 64; j++)
+                            arg_vs[arg_nslots++] = abase - j;
+                        continue;
+                    }
                 }
                 int ar = lower_expr(c, m, f, arg);
                 arg_vs[arg_nslots++] = ar;
