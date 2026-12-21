@@ -196,6 +196,15 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                             }
                             continue;
                         }
+                        // array arg: pass each element vreg (pass-by-value)
+                        if (arg && arg->kind == AST_IDENT) {
+                            int abase = 0, alen = 0;
+                            if (array_find(arg->as.name, &abase, &alen)) {
+                                for (int j = 0; j < alen && cnargs < 64; j++)
+                                    cargs[cnargs++] = abase - j;
+                                continue;
+                            }
+                        }
                         cargs[cnargs++] = lower_expr(c, m, f, arg);
                     }
                     for (int ai = 0; ai < cnargs; ai++)
@@ -270,6 +279,15 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                                 cargs[cnargs++] = fr;
                             }
                             continue;
+                        }
+                        // array arg: pass each element vreg (pass-by-value)
+                        if (arg && arg->kind == AST_IDENT) {
+                            int abase = 0, alen = 0;
+                            if (array_find(arg->as.name, &abase, &alen)) {
+                                for (int j = 0; j < alen && cnargs < 64; j++)
+                                    cargs[cnargs++] = abase - j;
+                                continue;
+                            }
                         }
                         cargs[cnargs++] = lower_expr(c, m, f, arg);
                     }
@@ -594,6 +612,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
 
         case AST_FUNC_DECL: {
             IrFunc *nf = mod_add_func(m, node->as.func.name ? node->as.func.name : "fn");
+            nf->is_gc = node->as.func.is_gc;
             nf->is_gen = node->as.func.is_gen;
             nf->is_async = node->as.func.is_async;
             nf->ret_nfields = 0;
@@ -621,6 +640,28 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             for (int i = 0; i < node->as.func.param_count; i++) {
                 const char *pname = node->as.func.param_names[i];
                 Type *pt = node->as.func.param_types ? node->as.func.param_types[i] : NULL;
+                //
+                // array params: N consecutive vregs (pass-by-value elements),
+                // bound as a named array so a[i] uses IR_LOAD/STORE.
+                //
+                if (pt && pt->kind == TYPE_ARRAY && pt->array_size > 0 && pname) {
+                    int n = pt->array_size;
+                    if (n > 4096) n = 4096;
+                    int first = new_vreg(nf);
+                    for (int j = 1; j < n; j++)
+                        (void)new_vreg(nf);
+                    int base = first + n - 1;
+                    if (arr_count >= MAX_IR_ARRAYS) {
+                        fprintf(stderr, "rmoxc: error: too many arrays in function\n");
+                        exit(1);
+                    }
+                    arr_names[arr_count] = strndup_own(pname, strlen(pname));
+                    arr_base[arr_count] = base;
+                    arr_len[arr_count] = n;
+                    arr_count++;
+                    abi_n += n;
+                    continue;
+                }
                 if (pt && pt->kind == TYPE_STRUCT && pt->name) {
                     int ti = type_layout_find(pt->name);
                     if (ti < 0 && pt->field_count > 0) {
