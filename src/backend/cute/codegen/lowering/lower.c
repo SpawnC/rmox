@@ -672,7 +672,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     ncg_lower_push(out, call);
                 }
                 ncg_lower_push(out, ncg_inst_label(lab_ok));
-                if (ncg_current_is_aarch64()) {
+                if (ncg_target_is_aarch64(ncg_target_current())) {
                     // save dividend if we need remainder
                     if (in->op == IR_MOD)
                         ncg_lower_push(out, ncg_inst_mov_rr(tr_ret_hi(), tr_ret()));
