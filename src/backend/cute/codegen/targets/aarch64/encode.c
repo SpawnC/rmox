@@ -1,8 +1,10 @@
 //encode.c
+//
 // AArch64 (ARM64) encoder for NcgInst.
 // Phys regs: NcgReg index maps to Xn (RAX->X0 ... R15->X15),
 // RSP->SP (31), RBP->X29 (FP). Mid-end is still x86-shaped;
 // this target encodes the same ops for AArch64 objects.
+//
 #include "../../../include/cute/machine.h"
 #include <stdint.h>
 
@@ -276,11 +278,12 @@ int ncg_aarch64_encode(NcgBuf *b, const NcgInst *ins) {
             enc_asr_imm(b, xd, xd, (int)ins->imm);
             return 0;
         case NCG_OP_IDIV:
-            // x86 idiv uses RAX/RDX; approximate: X0 = X0 / Xs
-            enc_sdiv(b, 0, 0, xs);
+            // SDIV Xd, Xd, Xm — quot = dividend / divisor
+            // lower sets dst=dividend reg, src=divisor reg
+            enc_sdiv(b, xd, xd, xs);
             return 0;
         case NCG_OP_CQO:
-            // sign-extend X0 into X2 for div pair approximation: ASR X2, X0, #63
+            // not used on aarch64 path; keep harmless ASR if emitted
             enc_asr_imm(b, 2, 0, 63);
             return 0;
         case NCG_OP_PUSH: {
