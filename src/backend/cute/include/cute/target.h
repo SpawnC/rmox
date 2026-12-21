@@ -47,6 +47,8 @@ void ncg_target_set(const NcgTarget *t);
 const char *ncg_target_name(const NcgTarget *t);
 int ncg_target_is_x86_64(const NcgTarget *t);
 int ncg_target_is_aarch64(const NcgTarget *t);
+int ncg_current_is_aarch64(void);
+int ncg_current_is_x86_64(void);
 
 int ncg_encode(NcgBuf *buf, const NcgInst *ins);
 
