@@ -75,6 +75,12 @@ void gc_unregister_root(void **slot);
 void gc_push_frame(void);
 void gc_pop_frame(void);
 void gc_frame_root(void **slot);
+//
+// Conservative stack scan for the current gc function frame.
+// lo inclusive, hi exclusive (or either order). Cleared by gc_clear_stack_bounds.
+//
+void gc_set_stack_bounds(void *lo, void *hi);
+void gc_clear_stack_bounds(void);
 
 void gc_register_type(GcTypeId id, size_t size, const size_t *ptr_offsets, size_t n_offsets, GcFinalizer fin, void *fin_ud);
 int  gc_type_known(GcTypeId id);
