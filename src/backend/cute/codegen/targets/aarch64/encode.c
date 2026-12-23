@@ -2,8 +2,9 @@
 //
 // AArch64 (ARM64) encoder for NcgInst.
 // Phys regs: NcgReg index maps to Xn (RAX->X0 ... R15->X15),
-// RSP->SP (31), RBP->X29 (FP). Mid-end is still x86-shaped;
-// this target encodes the same ops for AArch64 objects.
+// AArch64 encoder.
+// Maps NcgInst to real A64 opcodes (not an x86 byte translator).
+// SP=31 FP=29 LR=30. LEA_RIP -> ADRP+ADD. CALL_REL -> BL. CALL_R -> BLR.
 //
 #include "../../../include/cute/machine.h"
 #include <stdint.h>
@@ -177,6 +178,27 @@ static void enc_str(NcgBuf *b, int xt, int xn, int32_t imm) {
     put_u32(b, 0xF9000000u | ((uint32_t)16 << 5) | (uint32_t)xt);
 }
 
+
+// ADRP Xd, #0 (imm21=0) — page of PC; linker fills R_AARCH64_ADR_PREL_PG_HI21
+static void enc_adrp(NcgBuf *b, int xd) {
+    put_u32(b, 0x90000000u | (uint32_t)xd);
+}
+
+// ADD Xd, Xn, #0 (imm12=0) — low 12 of address; R_AARCH64_ADD_ABS_LO12_NC
+static void enc_add_lo12(NcgBuf *b, int xd, int xn) {
+    put_u32(b, 0x91000000u | ((uint32_t)xn << 5) | (uint32_t)xd);
+}
+
+// LSLV Xd, Xn, Xm
+static void enc_lslv(NcgBuf *b, int xd, int xn, int xm) {
+    put_u32(b, 0x9AC02000u | ((uint32_t)xm << 16) | ((uint32_t)xn << 5) | (uint32_t)xd);
+}
+
+// ASRV Xd, Xn, Xm
+static void enc_asrv(NcgBuf *b, int xd, int xn, int xm) {
+    put_u32(b, 0x9AC02800u | ((uint32_t)xm << 16) | ((uint32_t)xn << 5) | (uint32_t)xd);
+}
+
 // B #0 placeholder (imm26 = 0)
 static void enc_b(NcgBuf *b) {
     put_u32(b, 0x14000000u);
@@ -283,8 +305,8 @@ int ncg_aarch64_encode(NcgBuf *b, const NcgInst *ins) {
             enc_sdiv(b, xd, xd, xs);
             return 0;
         case NCG_OP_CQO:
-            // not used on aarch64 path; keep harmless ASR if emitted
-            enc_asr_imm(b, 2, 0, 63);
+            // x86 sign-extend; unused on a64 path
+            put_u32(b, 0xD503201Fu); // NOP
             return 0;
         case NCG_OP_PUSH: {
             //
@@ -320,8 +342,9 @@ int ncg_aarch64_encode(NcgBuf *b, const NcgInst *ins) {
                 enc_sub_imm(b, xd, xb, (uint32_t)(-ins->disp));
             return 0;
         case NCG_OP_LEA_RIP:
-            // ADRP/ADR placeholder: MOVZ 0 + reloc later
-            enc_mov_imm(b, xd, 0);
+            // PC-relative symbol address: ADRP Xd, page; ADD Xd, Xd, #lo12
+            enc_adrp(b, xd);
+            enc_add_lo12(b, xd, xd);
             return 0;
         case NCG_OP_JMP_REL:
             enc_b(b);
@@ -364,17 +387,13 @@ int ncg_aarch64_encode(NcgBuf *b, const NcgInst *ins) {
             put_u32(b, 0x39400000u | ((uint32_t)(ins->disp & 0xfff) << 10) |
                             ((uint32_t)xb << 5) | (uint32_t)xd);
             return 0;
-        case NCG_OP_SHL_RC: {
-            // LSL Xd, Xn, Xm  (amount in low 6 bits of xm)
-            int xm = xn(s);
-            put_u32(b, 0x9AC02000u | ((uint32_t)xm << 16) | ((uint32_t)xd << 5) | (uint32_t)xd);
+        case NCG_OP_SHL_RC:
+            // dst <<= src (variable)
+            enc_lslv(b, xd, xd, xs);
             return 0;
-        }
-        case NCG_OP_SAR_RC: {
-            int xm = xn(s);
-            put_u32(b, 0x9AC02800u | ((uint32_t)xm << 16) | ((uint32_t)xd << 5) | (uint32_t)xd);
+        case NCG_OP_SAR_RC:
+            enc_asrv(b, xd, xd, xs);
             return 0;
-        }
         //
         // FP scalar single (S registers) — map xmm phys index 0..7 to V0..V7
         // NcgInst uses dst/src as NcgReg; for float ops lower uses same enum
