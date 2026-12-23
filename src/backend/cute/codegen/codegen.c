@@ -79,12 +79,24 @@ int ncg_codegen_emit_buf(NcgContext *ctx, const NcgInst *insts, int ninsts,
             free(work);
             return -1;
         }
-        if (out->len >= before + 4) {
-            size_t at = out->len - 4;
+        if (out->len > before) {
             size_t from = out->len;
-            if ((in->op == NCG_OP_CALL_REL || in->op == NCG_OP_LEA_RIP) && in->sym && exts) {
-                ncg_ext_add(exts, at, from, in->sym);
+            int is_a64 = ncg_target_is_aarch64(ncg_target_current());
+            if (in->op == NCG_OP_CALL_REL && in->sym && exts) {
+                // last 4 bytes = BL/CALL site
+                size_t at = out->len - 4;
+                ncg_ext_add_kind(exts, at, from, in->sym, is_a64 ? 1 : 0);
+            } else if (in->op == NCG_OP_LEA_RIP && in->sym && exts) {
+                if (is_a64 && out->len >= before + 8) {
+                    // ADRP at before, ADD lo12 at before+4
+                    ncg_ext_add_kind(exts, before, from, in->sym, 3);
+                    ncg_ext_add_kind(exts, before + 4, from, in->sym, 4);
+                } else {
+                    size_t at = out->len - 4;
+                    ncg_ext_add_kind(exts, at, from, in->sym, 5);
+                }
             } else if (patches && is_branch(in->op) && in->label_id >= 0) {
+                size_t at = out->len - 4;
                 ncg_patches_add(patches, at, in->label_id, from);
             }
             (void)before;
