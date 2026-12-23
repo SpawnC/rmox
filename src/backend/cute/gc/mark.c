@@ -106,6 +106,28 @@ void gc_mark_object(GcBlock *b) {
     }
 }
 
+
+void *gc_stack_lo(void);
+void *gc_stack_hi(void);
+
+static void mark_scan_stack_range(void) {
+    void *lo = gc_stack_lo();
+    void *hi = gc_stack_hi();
+    if (!lo || !hi) return;
+    uintptr_t a = (uintptr_t)lo & ~(uintptr_t)(sizeof(void *) - 1);
+    uintptr_t b = (uintptr_t)hi;
+    for (; a + sizeof(void *) <= b; a += sizeof(void *)) {
+        void *slot_val = *(void **)a;
+        if (!slot_val) continue;
+        if (!gc_pointer_in_heap(slot_val)) continue;
+        GcBlock *blk = gc_block_from_payload(slot_val);
+        if (!looks_like_block(blk) || (void *)blk->payload != slot_val)
+            blk = gc_find_block_containing(slot_val);
+        if (blk && looks_like_block(blk))
+            ms_push(g_ms, blk);
+    }
+}
+
 void gc_mark_roots(void) {
     MarkStack local;
     ms_init(&local);
@@ -116,6 +138,11 @@ void gc_mark_roots(void) {
         if (!slot) continue;
         mark_visit_slot(slot, NULL);
     }
+
+    //
+    // Conservative scan of the active gc-function stack frame.
+    //
+    mark_scan_stack_range();
 
     for (GcBlock *b = g_heap.all_objects; b; b = b->next_all) {
         if (b->header.flags & GC_FLAG_PINNED)
@@ -147,4 +174,18 @@ void gc_mark_roots(void) {
 void gc_mark_push_from_barrier(GcBlock *b) {
     if (g_ms && b)
         ms_push(g_ms, b);
+}
+
+
+//
+// Full mark phase entry used by gc_collect.
+//
+void gc_mark_run(void) {
+    //
+    // Clear marks from a previous aborted collect (sweep normally clears
+    // survivors; this is defensive for partial runs).
+    //
+    for (GcBlock *b = g_heap.all_objects; b; b = b->next_all)
+        b->header.flags &= ~GC_FLAG_MARKED;
+    gc_mark_roots();
 }
