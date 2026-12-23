@@ -1,4 +1,9 @@
 //patches.c
+// expose POSIX under -std=c11
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include <stdlib.h>
 #include <stdio.h>
 #include "../../include/cute/machine.h"
@@ -97,7 +102,7 @@ void ncg_ext_free(NcgExtList *e) {
     e->count = e->cap = 0;
 }
 
-void ncg_ext_add(NcgExtList *e, size_t at, size_t from, const char *sym) {
+void ncg_ext_add_kind(NcgExtList *e, size_t at, size_t from, const char *sym, int kind) {
     if (!e || !sym) return;
     if (e->count >= e->cap) {
         int ncap = e->cap ? e->cap * 2 : 16;
@@ -109,5 +114,10 @@ void ncg_ext_add(NcgExtList *e, size_t at, size_t from, const char *sym) {
     e->items[e->count].at = at;
     e->items[e->count].from = from;
     e->items[e->count].sym = ncg_strdup(sym);
+    e->items[e->count].kind = kind;
     e->count++;
+}
+
+void ncg_ext_add(NcgExtList *e, size_t at, size_t from, const char *sym) {
+    ncg_ext_add_kind(e, at, from, sym, 0);
 }
