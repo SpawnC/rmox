@@ -318,10 +318,17 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     ncg_lower_push(out, ncg_inst_mov_rr(tr_fp(), tr_sp()));
     {
         int64_t bytes = (int64_t)(out->frame_slots + nsav) * 8;
-        //after push rbp, rsp is misaligned by 8; allocate multiple of 16
+        int is_a64 = ncg_target_is_aarch64(ncg_target_current());
+        //
+        // x86: push rbp is 8 bytes → SP misaligned; round frame to 16.
+        // a64: push saves fp+lr (16 bytes) → SP stays aligned; still
+        //      keep frame multiple of 16 (AAPCS64).
+        //
         if (bytes % 16 != 0) bytes = (bytes + 15) & ~15;
-        if (bytes < 16) bytes = 16;
-        ncg_lower_push(out, ncg_inst_sub_ri(tr_sp(), bytes));
+        if (!is_a64 && bytes < 16) bytes = 16;
+        if (is_a64 && bytes < 0) bytes = 0;
+        if (bytes > 0)
+            ncg_lower_push(out, ncg_inst_sub_ri(tr_sp(), bytes));
     }
     {
         int slot = out->frame_slots;
@@ -359,6 +366,28 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
             ncg_lower_push(out, ld);
             emit_store_vreg(out, i, tr_ret());
         }
+    }
+    //
+    // gc functions: enter policy, root frame, conservative stack scan [sp, fp)
+    //
+    if (fn->is_gc) {
+        NcgInst call; memset(&call, 0, sizeof(call));
+        call.op = NCG_OP_CALL_REL;
+        call.sym = "gc_enter_gc_func";
+        call.label_id = -1;
+        ncg_lower_push(out, call);
+        memset(&call, 0, sizeof(call));
+        call.op = NCG_OP_CALL_REL;
+        call.sym = "gc_push_frame";
+        call.label_id = -1;
+        ncg_lower_push(out, call);
+        ncg_lower_push(out, ncg_inst_mov_rr(tr_arg(0), tr_sp()));
+        ncg_lower_push(out, ncg_inst_mov_rr(tr_arg(1), tr_fp()));
+        memset(&call, 0, sizeof(call));
+        call.op = NCG_OP_CALL_REL;
+        call.sym = "gc_set_stack_bounds";
+        call.label_id = -1;
+        ncg_lower_push(out, call);
     }
 
     int *label_map = NULL;
@@ -806,6 +835,23 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 // 3) restore callee-saves (must not clobber ret reg)
                 // 4) tear frame and RET
                 //
+                if (fn->is_gc) {
+                    NcgInst gl; memset(&gl, 0, sizeof(gl));
+                    gl.op = NCG_OP_CALL_REL;
+                    gl.sym = "gc_clear_stack_bounds";
+                    gl.label_id = -1;
+                    ncg_lower_push(out, gl);
+                    memset(&gl, 0, sizeof(gl));
+                    gl.op = NCG_OP_CALL_REL;
+                    gl.sym = "gc_pop_frame";
+                    gl.label_id = -1;
+                    ncg_lower_push(out, gl);
+                    memset(&gl, 0, sizeof(gl));
+                    gl.op = NCG_OP_CALL_REL;
+                    gl.sym = "gc_leave_gc_func";
+                    gl.label_id = -1;
+                    ncg_lower_push(out, gl);
+                }
                 if (fn->is_gen && fn->name) {
                     char stname[128];
                     snprintf(stname, sizeof stname, "gen_%s_state", fn->name);
@@ -1035,9 +1081,24 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     pad.op = NCG_OP_SUB_RI; pad.dst = tr_sp(); pad.imm = stack_pad;
                     ncg_lower_push(out, pad);
                 }
+                //
+                // Stack args: 8-byte slots. Do NOT use NCG_OP_PUSH here —
+                // on aarch64 PUSH is a 16-byte frame (fp/lr style) and would
+                // desync stack_bytes cleanup (counts 8 per arg).
+                //
                 for (int ai = arg_n - 1; ai >= nreg; ai--) {
                     emit_load_vreg(out, tr_ret(), arg_v[ai]);
-                    ncg_lower_push(out, ncg_inst_push(tr_ret()));
+                    {
+                        NcgInst su; memset(&su, 0, sizeof(su));
+                        su.op = NCG_OP_SUB_RI; su.dst = tr_sp(); su.imm = 8;
+                        ncg_lower_push(out, su);
+                    }
+                    {
+                        NcgInst st; memset(&st, 0, sizeof(st));
+                        st.op = NCG_OP_MOV_MR; st.src = tr_ret();
+                        st.base = tr_sp(); st.disp = 0;
+                        ncg_lower_push(out, st);
+                    }
                 }
                 for (int ai = 0; ai < arg_n && ai < nreg; ai++) {
                     emit_load_vreg(out, argregs[ai], arg_v[ai]);
@@ -1098,9 +1159,24 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     pad.op = NCG_OP_SUB_RI; pad.dst = tr_sp(); pad.imm = stack_pad;
                     ncg_lower_push(out, pad);
                 }
+                //
+                // Stack args: 8-byte slots. Do NOT use NCG_OP_PUSH here —
+                // on aarch64 PUSH is a 16-byte frame (fp/lr style) and would
+                // desync stack_bytes cleanup (counts 8 per arg).
+                //
                 for (int ai = arg_n - 1; ai >= nreg; ai--) {
                     emit_load_vreg(out, tr_ret(), arg_v[ai]);
-                    ncg_lower_push(out, ncg_inst_push(tr_ret()));
+                    {
+                        NcgInst su; memset(&su, 0, sizeof(su));
+                        su.op = NCG_OP_SUB_RI; su.dst = tr_sp(); su.imm = 8;
+                        ncg_lower_push(out, su);
+                    }
+                    {
+                        NcgInst st; memset(&st, 0, sizeof(st));
+                        st.op = NCG_OP_MOV_MR; st.src = tr_ret();
+                        st.base = tr_sp(); st.disp = 0;
+                        ncg_lower_push(out, st);
+                    }
                 }
                 for (int ai = 0; ai < arg_n && ai < nreg; ai++) {
                     emit_load_vreg(out, argregs[ai], arg_v[ai]);
@@ -1431,14 +1507,25 @@ int ncg_lower_module_to_object(Compiler *c, const IrModule *mod, NcgObject *obj)
                     si = s; break;
                 }
             }
-            int rtype = 4;
-            int64_t addend = -4;
+            int kind = exts.items[ei].kind;
+            int is_a64 = ncg_target_is_aarch64(ncg_target_current());
+            int rtype = is_a64 ? 283 : 4; // CALL26 or R_X86_64_PLT32
+            int64_t addend = is_a64 ? 0 : -4;
+            if (kind == 1) { rtype = 283; addend = 0; }      // CALL26
+            else if (kind == 2) { rtype = 282; addend = 0; } // JUMP26
+            else if (kind == 3) { rtype = 275; addend = 0; } // ADR_PREL_PG_HI21
+            else if (kind == 4) { rtype = 277; addend = 0; } // ADD_ABS_LO12_NC
+            else if (kind == 5) { rtype = 2; addend = -4; }  // PC32
+            else if (!is_a64 && si >= 0 && obj->symbols[si].sec == NCG_SEC_RODATA) {
+                rtype = 2;
+                addend = -4;
+            } else if (is_a64 && si >= 0 && obj->symbols[si].sec == NCG_SEC_RODATA) {
+                // string without kind should not happen; keep CALL26 unsafe — prefer ADRP kinds
+                rtype = 275;
+                addend = 0;
+            }
             if (si < 0)
                 si = ncg_object_add_symbol(obj, exts.items[ei].sym, NCG_SYM_EXTERN, NCG_SEC_TEXT, 0, 0);
-            else if (obj->symbols[si].sec == NCG_SEC_RODATA) {
-                rtype = 2; //R_X86_64_PC32
-                addend = -4;
-            }
             ncg_object_add_reloc(obj, start + exts.items[ei].at, NCG_SEC_TEXT, si, rtype, addend);
         }
         ncg_buf_free(&buf);
