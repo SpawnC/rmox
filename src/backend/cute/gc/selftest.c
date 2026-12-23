@@ -1,4 +1,9 @@
 //selftest.c
+// expose POSIX under -std=c11
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include "gc.h"
 #include "internal.h"
 #include <stdio.h>
@@ -68,12 +73,48 @@ static void test_pin(void) {
     gc_shutdown();
 }
 
+
+static void test_stack_bounds(void) {
+    gc_init(NULL);
+    gc_enter_gc_func();
+    void *cells[4];
+    cells[0] = cells[1] = cells[2] = cells[3] = NULL;
+    gc_set_stack_bounds(&cells[0], &cells[4]);
+    void *keep = gc_alloc(64, GC_TYPE_RAW, 0);
+    cells[1] = keep;
+    void *drop = gc_alloc(64, GC_TYPE_RAW, 0);
+    (void)drop;
+    gc_collect();
+    expect(gc_debug_is_payload(keep), "stack-rooted object survives");
+    gc_clear_stack_bounds();
+    gc_leave_gc_func();
+    gc_shutdown();
+}
+
+static void test_stress_collect(void) {
+    gc_init(NULL);
+    gc_enter_gc_func();
+    void *keep = gc_alloc(128, GC_TYPE_RAW, 0);
+    gc_register_root(&keep);
+    for (int i = 0; i < 2000; i++) {
+        void *p = gc_alloc(32 + (size_t)(i % 64), GC_TYPE_RAW, 0);
+        (void)p;
+        if (i % 100 == 0) gc_collect();
+    }
+    expect(gc_debug_is_payload(keep), "stress keep survived");
+    gc_unregister_root(&keep);
+    gc_leave_gc_func();
+    gc_shutdown();
+}
+
 int gc_selftest_main(void) {
     failed = 0;
     test_basic_alloc_collect();
     test_manual_ban();
     test_string_and_stats();
     test_pin();
+    test_stack_bounds();
+    test_stress_collect();
     if (failed) {
         fprintf(stderr, "gc selftest: %d failed\n", failed);
         return 1;
