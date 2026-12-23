@@ -1,45 +1,38 @@
 //abi.c
 //
-// AAPCS64 (ARM64 Procedure Call Standard) helpers.
+// AAPCS64 integer/pointer ABI helpers for the aarch64 target.
 //
 #include "../../../include/cute/target.h"
 
-NcgReg ncg_a64_arg_reg(int index) {
-    const NcgTarget *t = ncg_target_current();
-    if (t && index >= 0 && index < t->call_arg_regs)
-        return t->r_arg[index];
-    if (index < 0 || index >= 8) return (NcgReg)0;
-    return (NcgReg)index;
+int ncg_a64_abi_ptr_size(void) { return 8; }
+
+int ncg_a64_abi_stack_align(void) { return 16; }
+
+int ncg_a64_abi_call_arg_regs(void) {
+    return 8; // x0-x7
 }
 
-int ncg_a64_arg_reg_count(void) {
-    const NcgTarget *t = ncg_target_current();
-    return t ? t->call_arg_regs : 8;
+int ncg_a64_abi_ret_reg(void) { return 0; }
+
+int ncg_a64_abi_ret_hi_reg(void) { return 1; }
+
+//
+// Stack arg slot for 0-based arg index (after the 8 register args).
+// Offset from FP after standard prologue (saved fp at [fp], lr at [fp+8]):
+// first stack arg at [fp+16].
+//
+int ncg_a64_abi_stack_arg_off(int arg_index) {
+    if (arg_index < 8) return -1;
+    return 16 + (arg_index - 8) * 8;
 }
 
-NcgReg ncg_a64_return_reg(void) {
-    const NcgTarget *t = ncg_target_current();
-    return t ? t->r_ret : (NcgReg)0;
-}
+//
+// Red zone: AAPCS64 does not define an x86-style red zone for leafs
+// in the same way; treat as 0 so frames are always explicit.
+//
+int ncg_a64_abi_red_zone(void) { return 0; }
 
-NcgReg ncg_a64_return_reg_hi(void) {
-    const NcgTarget *t = ncg_target_current();
-    return t ? t->r_ret_hi : (NcgReg)1;
-}
-
-int ncg_a64_ptr_size(void) { return 8; }
-
-int ncg_a64_stack_align(void) { return 16; }
-
-int ncg_a64_max_reg_args(void) { return 8; }
-
-int ncg_a64_max_fp_reg_args(void) { return 8; } // v0-v7
-
-int ncg_a64_red_zone(void) {
-    // no red zone on AAPCS64 Linux
-    return 0;
-}
-
-int ncg_a64_is_integer_class(int size) {
-    return size > 0 && size <= 16;
+int ncg_a64_abi_is_var_frame_needed(int n_locals, int n_stack_args) {
+    (void)n_stack_args;
+    return n_locals > 0;
 }
