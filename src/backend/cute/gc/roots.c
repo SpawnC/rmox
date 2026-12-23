@@ -92,3 +92,23 @@ void **gc_root_at(int index) {
     if (index < 0 || index >= g_heap.root_count) return NULL;
     return (void **)g_heap.roots[index];
 }
+
+
+static void *g_stack_lo;
+static void *g_stack_hi;
+
+void gc_set_stack_bounds(void *lo, void *hi) {
+    if ((uintptr_t)lo > (uintptr_t)hi) {
+        void *t = lo; lo = hi; hi = t;
+    }
+    g_stack_lo = lo;
+    g_stack_hi = hi;
+}
+
+void gc_clear_stack_bounds(void) {
+    g_stack_lo = NULL;
+    g_stack_hi = NULL;
+}
+
+void *gc_stack_lo(void) { return g_stack_lo; }
+void *gc_stack_hi(void) { return g_stack_hi; }
