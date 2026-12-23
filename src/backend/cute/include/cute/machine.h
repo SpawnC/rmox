@@ -141,10 +141,14 @@ typedef struct {
     int cap;
 } NcgPatchList;
 
+//
+// kind: 0 auto/x86-ish, 1 CALL26, 2 JUMP26, 3 ADR_PREL_PG_HI21, 4 ADD_ABS_LO12_NC, 5 PC32
+//
 typedef struct {
     size_t at;
     size_t from;
     char *sym;
+    int kind;
 } NcgExtReloc;
 
 typedef struct {
@@ -161,6 +165,7 @@ int  ncg_patches_apply(NcgBuf *b, NcgPatchList *p, const size_t *label_offs, int
 void ncg_ext_init(NcgExtList *e);
 void ncg_ext_free(NcgExtList *e);
 void ncg_ext_add(NcgExtList *e, size_t at, size_t from, const char *sym);
+void ncg_ext_add_kind(NcgExtList *e, size_t at, size_t from, const char *sym, int kind);
 
 NcgInst ncg_inst_ret(void);
 NcgInst ncg_inst_mov_rr(NcgReg dst, NcgReg src);
