@@ -67,10 +67,11 @@ void ncg_target_init_aarch64(NcgTarget *out) {
     out->name = "aarch64";
     out->encode = NULL;
     out->reg_name = NULL;
-    out->r_ret = (NcgReg)0;
-    out->r_ret_hi = (NcgReg)1;
-    out->r_scratch0 = (NcgReg)0;
-    out->r_scratch1 = (NcgReg)1;
+    out->r_ret = (NcgReg)0;       // x0
+    out->r_ret_hi = (NcgReg)1;    // x1 (second return / mod scratch)
+    // x9/x10: caller-saved temps, not overlapping args x0-x7
+    out->r_scratch0 = (NcgReg)9;
+    out->r_scratch1 = (NcgReg)10;
     out->r_fp = (NcgReg)29;
     out->r_sp = (NcgReg)31;
     for (int i = 0; i < 8; i++)
