@@ -95,7 +95,6 @@ typedef struct {
 } IrModule;
 
 bool ir_lower(Compiler *c, AstNode *program, IrModule *out);
-bool ir_emit(Compiler *c, IrModule *mod, const char *out_path);
 bool ir_compile(Compiler *c, AstNode *program, const char *out_path);
 void ir_module_free(IrModule *mod);
 
