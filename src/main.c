@@ -558,13 +558,12 @@ static const char *find_native_rt(const char *argv0) {
 }
 
 int main(int argc, char **argv) {
-    const char *input  = NULL;
+    const char *input = NULL;
     const char *output = NULL;
     int verbose = 0;
     int obj_only = 0;
     int do_run = 0;
     const char *target_name = "x86_64";
-
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
@@ -577,7 +576,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "-run") == 0) {
             do_run = 1;
         } else if (strcmp(argv[i], "-native") == 0) {
-            // always on; kept for scripts
+            // always on; kept for old scripts
         } else if (strcmp(argv[i], "-nasm") == 0) {
             fprintf(stderr, "rmoxc: -nasm backend was removed; native codegen is the only backend\n");
             return 1;
@@ -594,7 +593,6 @@ int main(int argc, char **argv) {
             }
             if (strcmp(target_name, "arm64") == 0) target_name = "aarch64";
             if (strcmp(target_name, "x64") == 0) target_name = "x86_64";
-
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
             printf("rmoxc %s (native only, deps, rmh)\n", RMOX_VERSION_STRING);
             return 0;
@@ -613,3 +611,124 @@ int main(int argc, char **argv) {
     }
 
     if (!input) {
+        usage(argv[0]);
+        return 1;
+    }
+
+    if (!output) {
+        if (obj_only) output = "a.out.o";
+        else if (do_run) output = "/tmp/rmox_run.bin";
+        else output = "a.out";
+    }
+    if (do_run)
+        obj_only = 0;
+    if (ends_with(output, ".o"))
+        obj_only = 1;
+    if (ends_with(output, ".asm") || ends_with(output, ".s")) {
+        fprintf(stderr, "rmoxc: assembly output was removed with the NASM backend\n");
+        return 1;
+    }
+
+    if (verbose)
+        fprintf(stderr, "rmoxc: compiling %s -> %s%s\n", input, output,
+                obj_only ? " (obj)" : " (binary)");
+
+    char *source = read_file(input);
+    if (!source) return 1;
+
+    Compiler c;
+    memset(&c, 0, sizeof c);
+    lexer_init(&c, input, source);
+
+    AstNode *program = parse_program(&c);
+    if (!program || c.had_error) {
+        fprintf(stderr, "rmoxc: parse failed\n");
+        free(source);
+        return 1;
+    }
+
+    if (!resolve_imports_in(&c, program, input)) {
+        fprintf(stderr, "rmoxc: import resolution failed\n");
+        free(source);
+        return 1;
+    }
+
+    if (!check_names(&c, program)) {
+        fprintf(stderr, "rmoxc: name check failed\n");
+        free(source);
+        return 1;
+    }
+
+    if (!semantic_analyze(&c, program)) {
+        fprintf(stderr, "rmoxc: semantic analysis failed\n");
+        free(source);
+        return 1;
+    }
+
+    //
+    // Native codegen only (NASM backend removed).
+    //
+    if (strcmp(target_name, "aarch64") == 0)
+        ncg_target_set(ncg_target_aarch64());
+    else
+        ncg_target_set(ncg_target_x86_64());
+
+    char obj_path[1024];
+    if (obj_only || ends_with(output, ".o"))
+        snprintf(obj_path, sizeof obj_path, "%s", output);
+    else
+        snprintf(obj_path, sizeof obj_path, "%s.o", output);
+
+    extern bool ncg_compile_to_obj(Compiler *c, AstNode *program, const char *obj_path);
+    if (!ncg_compile_to_obj(&c, program, obj_path)) {
+        free(source);
+        return 1;
+    }
+
+    if (obj_only || ends_with(output, ".o")) {
+        if (verbose) printf("rmoxc: wrote %s\n", obj_path);
+        compiler_free_ast(&c);
+        free(source);
+        return c.had_error ? 1 : 0;
+    }
+
+    {
+        char cmd[2048];
+        const char *rt = find_native_rt(argv[0]);
+        char gcpath[1100];
+        snprintf(gcpath, sizeof gcpath, "%s", rt);
+        {
+            char *slash = strrchr(gcpath, '/');
+            if (slash) {
+                snprintf(slash + 1, sizeof(gcpath) - (size_t)(slash + 1 - gcpath),
+                         "gc_bundle.c");
+            } else {
+                snprintf(gcpath, sizeof gcpath,
+                         "src/backend/cute/runtime/gc_bundle.c");
+            }
+        }
+        snprintf(cmd, sizeof cmd,
+                 "gcc -no-pie -O0 -I src/backend/cute/gc -o %s %s %s %s",
+                 output, obj_path, rt, gcpath);
+        int st = system(cmd);
+        if (st != 0) {
+            fprintf(stderr, "rmoxc: link failed for %s\n", obj_path);
+            free(source);
+            return 1;
+        }
+        if (verbose) printf("rmoxc: %s -> %s\n", obj_path, output);
+    }
+
+    if (do_run) {
+        char runc[1100];
+        snprintf(runc, sizeof runc, "%s", output);
+        int rc = system(runc);
+        compiler_free_ast(&c);
+        free(source);
+        return WIFEXITED(rc) ? WEXITSTATUS(rc) : 1;
+    }
+
+    compiler_free_ast(&c);
+    free(source);
+    return 0;
+}
