@@ -1,9 +1,6 @@
 //lower_expr.c
-
-//
 // Role: AST expressions to IR instructions.
 // Emits vregs, calls, string concat, float ops, and array indexing.
-//
 #include "../compiler.h"
 #include "../ir.h"
 #include "../rmox_float.h"
@@ -1150,14 +1147,40 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             //
             // In gc functions heap ops go through the collector.
             //
-            if (f && f->is_gc && fname &&
-                (strcmp(fname, "raw_alloc") == 0 || strcmp(fname, "add") == 0)) {
-                for (int ai = 0; ai < node->as.call.arg_count && ai < 6; ai++) {
-                    int av = lower_expr(c, m, f, node->as.call.args[ai]);
-                    func_emit(f, IR_ARG, -1, av, -1, ai, NULL);
+            //
+            // GC builtins: language uses 1-arg gc_alloc(size); C API needs
+            // (size, type_id, flags). raw_alloc inside gc funcs is the same.
+            //
+            if (fname && (strcmp(fname, "gc_alloc") == 0 ||
+                          (f && f->is_gc && strcmp(fname, "raw_alloc") == 0))) {
+                int av = 0;
+                if (node->as.call.arg_count >= 1)
+                    av = lower_expr(c, m, f, node->as.call.args[0]);
+                else {
+                    av = new_vreg(f);
+                    func_emit(f, IR_IMM, av, -1, -1, 0, NULL);
                 }
+                int tid = new_vreg(f);
+                func_emit(f, IR_IMM, tid, -1, -1, 0, NULL); // GC_TYPE_RAW
+                int fl = new_vreg(f);
+                func_emit(f, IR_IMM, fl, -1, -1, 0, NULL);
+                func_emit(f, IR_ARG, -1, av, -1, 0, NULL);
+                func_emit(f, IR_ARG, -1, tid, -1, 1, NULL);
+                func_emit(f, IR_ARG, -1, fl, -1, 2, NULL);
                 int dst = new_vreg(f);
-                func_emit(f, IR_CALL, dst, -1, -1, node->as.call.arg_count, "gc_alloc");
+                func_emit(f, IR_CALL, dst, -1, -1, 3, "gc_alloc");
+                return dst;
+            }
+            if (fname && strcmp(fname, "gc_collect") == 0) {
+                int dst = new_vreg(f);
+                func_emit(f, IR_CALL, dst, -1, -1, 0, "gc_collect");
+                return dst;
+            }
+            if (fname && strcmp(fname, "gc_strdup") == 0 && node->as.call.arg_count >= 1) {
+                int av = lower_expr(c, m, f, node->as.call.args[0]);
+                func_emit(f, IR_ARG, -1, av, -1, 0, NULL);
+                int dst = new_vreg(f);
+                func_emit(f, IR_CALL, dst, -1, -1, 1, "gc_strdup");
                 return dst;
             }
             if (f && f->is_gc && fname && strcmp(fname, "raw_free") == 0) {
@@ -1166,6 +1189,21 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     (void)lower_expr(c, m, f, node->as.call.args[0]);
                 int dst = new_vreg(f);
                 func_emit(f, IR_IMM, dst, -1, -1, 0, NULL);
+                return dst;
+            }
+            if (f && f->is_gc && fname && strcmp(fname, "raw_realloc") == 0) {
+                // remap to gc_realloc_gc(ptr, size)
+                int n = node->as.call.arg_count;
+                if (n >= 1) {
+                    int a0 = lower_expr(c, m, f, node->as.call.args[0]);
+                    func_emit(f, IR_ARG, -1, a0, -1, 0, NULL);
+                }
+                if (n >= 2) {
+                    int a1 = lower_expr(c, m, f, node->as.call.args[1]);
+                    func_emit(f, IR_ARG, -1, a1, -1, 1, NULL);
+                }
+                int dst = new_vreg(f);
+                func_emit(f, IR_CALL, dst, -1, -1, n >= 2 ? 2 : 1, "gc_realloc_gc");
                 return dst;
             }
             if (fname && strcmp(fname, "abs") == 0 && node->as.call.arg_count == 1) {
