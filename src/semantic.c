@@ -1,7 +1,10 @@
 //semantic.c
+
+//
 // Role: types, symbols, and name resolution.
 // Builds the symbol table, checks call arity/types, GC function policy,
 // and rejects moral-error identifiers such as NULL.
+//
 #include "compiler.h"
 
 
@@ -656,6 +659,33 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
     }
 }
 
+//
+//a bare identifier in type position is parsed as a struct name, so make sure it exists.
+//
+static const AstNode *top_level;
+
+static int declared_at_top(const char *name) {
+    for (int i = 0; top_level && i < top_level->as.block.stmt_count; i++) {
+        const AstNode *d = top_level->as.block.stmts[i];
+        if (!d) continue;
+        const char *n = d->kind == AST_STRUCT_DECL ? d->as.struct_decl.name
+                      : d->kind == AST_ENUM_DECL ? d->as.enum_decl.name : NULL;
+        if (n && strcmp(n, name) == 0) return 1;
+    }
+    return 0;
+}
+
+static void check_type_name(Compiler *c, AstNode *node, const Type *t) {
+    while (t && (t->kind == TYPE_PTR || t->kind == TYPE_ARRAY)) t = t->base;
+    if (!t || t->kind != TYPE_STRUCT || !t->name) return;
+    Symbol *st = symtab_lookup(&c->symbols, t->name);
+    if (st && st->type && (st->type->kind == TYPE_STRUCT || st->type->kind == TYPE_ENUM ||
+                           st->kind == SYM_TYPEDEF))
+        return;
+    if (declared_at_top(t->name)) return;
+    diag_error(c, node, "r2", "unknown type '%s'", t->name);
+}
+
 static void analyze_stmt(Compiler *c, AstNode *node) {
     if (!node) return;
 
@@ -663,6 +693,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
         case AST_VAR_DECL:
         case AST_CONST_DECL: {
             Type *ty = node->as.var_decl.decl_type;
+            check_type_name(c, node, ty);
 
             if (ty && ty->kind == TYPE_STRUCT && ty->name) {
                 Symbol *st = symtab_lookup(&c->symbols, ty->name);
@@ -1062,6 +1093,7 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     symtab_insert(c, &c->symbols, "rmx_dict_key_at", SYM_FUNC, fn_dict, NULL);
     symtab_insert(c, &c->symbols, "rmx_dict_val_at", SYM_FUNC, fn_dict_int, NULL);
 
+    top_level = program;
     analyze_stmt(c, program);
 
 
