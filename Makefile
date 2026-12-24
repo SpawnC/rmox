@@ -1,6 +1,6 @@
 # Makefile - rMox compiler (rmoxc)
 #
-# Default path: lexer -> parser -> checker -> semantic -> IR lower -> opt -> emit (NASM) -> ld
+# Default path: frontend -> IR -> cute native codegen -> gcc link (-nasm for legacy emit)
 # Experimental src/backend/cute/ (native codegen + gc) is NOT linked into rmoxc yet.
 #
 # File roles (one job each):
@@ -14,7 +14,7 @@
 #   src/backend/lower_expr.c  expressions -> IR
 #   src/backend/lower_stmt.c  statements -> IR
 #   src/backend/opt.c       IR optimizations
-#   src/backend/emit.c      IR -> NASM text
+#   (emit.c NASM backend removed)
 #   src/backend/priv.h      shared decls for backend units only (not a .c, not the build)
 #   src/runtime/*.c         runtime for generated programs
 #   src/backend/cute/gc/*   standalone GC library (make gc-test)
@@ -84,7 +84,6 @@ SRC = \
 	src/backend/ir.c \
 	src/backend/lower_expr.c \
 	src/backend/lower_stmt.c \
-	src/backend/emit.c \
 	src/backend/opt.c \
 	src/runtime/runtime.c \
 	src/runtime/dict.c \
@@ -131,9 +130,9 @@ release:
 
 # header deps (coarse but enough)
 src/main.o src/lexer.o src/parser.o src/checker.o src/semantic.o src/rmox_float.o: src/compiler.h
-src/backend/ir.o src/backend/lower_expr.o src/backend/lower_stmt.o src/backend/emit.o src/backend/opt.o: \
+src/backend/ir.o src/backend/lower_expr.o src/backend/lower_stmt.o src/backend/opt.o: \
 	src/compiler.h src/ir.h src/backend/priv.h
-src/backend/lower_expr.o src/backend/emit.o: src/rmox_float.h
+src/backend/lower_expr.o: src/rmox_float.h
 src/runtime/runtime.o src/runtime/dict.o src/runtime/panic.o: src/runtime/runtime.h
 
 gc-test:
