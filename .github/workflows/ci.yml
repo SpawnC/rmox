@@ -14,6 +14,12 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential nasm
+          sudo apt-get install -y build-essential
       - name: Build rMox
         run: make
+      - name: Smoke test
+        run: |
+          printf 'func main() -> int {\n  print_int(7);\n  print("\\n");\n  return 0;\n}\n' > /tmp/smoke.rmx
+          ./rmoxc /tmp/smoke.rmx -o /tmp/smoke
+          out=$(/tmp/smoke)
+          test "$out" = "7"
