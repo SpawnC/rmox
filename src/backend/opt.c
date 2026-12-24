@@ -112,12 +112,12 @@ static int ir_opt_pass(IrFunc *f) {
                 KILL_ALL();
                 break;
 
+            //calls and stores may write any local through a pointer
             case IR_CALL:
+            case IR_CALL_INDIRECT:
             case IR_YIELD:
-                KILL_ALL();
-                break;
-
             case IR_STORE:
+                KILL_ALL();
                 break;
 
             case IR_IMM:
@@ -390,6 +390,12 @@ static int ir_opt_pass(IrFunc *f) {
             case IR_ARG:
             case IR_RET:
             case IR_COMMENT:
+                if (in->name && (in->name[0] == '!' || strcmp(in->name, "__store_sret") == 0))
+                    KILL_ALL();
+                else if (in->dst >= 0)
+                    KILL(in->dst);
+                break;
+
             case IR_NOP:
             default:
                 if (in->dst >= 0)
