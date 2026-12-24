@@ -63,6 +63,9 @@ typedef enum {
     NCG_OP_LEA_RIP,
     NCG_OP_CQO,
     NCG_OP_IDIV,
+    //neutral signed divide: dst = dst / src, dst = dst % src
+    NCG_OP_SDIV,
+    NCG_OP_SREM,
     NCG_OP_SHL_RI,
     NCG_OP_SAR_RI,
     NCG_OP_NEG,
