@@ -805,8 +805,9 @@ bool ir_compile(Compiler *c, AstNode *program, const char *out_path) {
     }
 
     ir_optimize_module(&mod);
-
-    bool ok = ir_emit(c, &mod, out_path);
+    // NASM emit removed; codegen is ncg_compile_to_obj (-native only).
+    (void)out_path;
+    (void)c;
     ir_module_free(&mod);
-    return ok;
+    return true;
 }
