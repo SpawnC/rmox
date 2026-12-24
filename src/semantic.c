@@ -2,7 +2,6 @@
 // Role: types, symbols, and name resolution.
 // Builds the symbol table, checks call arity/types, GC function policy,
 // and rejects moral-error identifiers such as NULL.
-//Ai assisted!
 #include "compiler.h"
 
 
@@ -487,6 +486,14 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             if (node->as.call.callee->kind == AST_IDENT) {
                 const char *name = node->as.call.callee->as.name;
 
+                if (strcmp(name, "gc_alloc") == 0 || strcmp(name, "gc_strdup") == 0) {
+                    node->type = type_new(TYPE_PTR);
+                    return node->type;
+                }
+                if (strcmp(name, "gc_collect") == 0) {
+                    node->type = type_new(TYPE_VOID);
+                    return node->type;
+                }
                 if (strcmp(name, "raw_alloc") == 0 || strcmp(name, "raw_realloc") == 0 ||
                     strcmp(name, "raw_free") == 0) {
                     if (g_in_gc_func) {
@@ -1029,6 +1036,8 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     Type *fn_ptr = type_new(TYPE_FUNC);
     fn_ptr->return_type = type_new(TYPE_PTR);
     symtab_insert(c, &c->symbols, "raw_alloc",   SYM_FUNC, fn_ptr, NULL);
+    symtab_insert(c, &c->symbols, "gc_alloc",    SYM_FUNC, fn_ptr, NULL);
+    symtab_insert(c, &c->symbols, "gc_collect",  SYM_FUNC, fn_print, NULL);
     symtab_insert(c, &c->symbols, "raw_free",    SYM_FUNC, fn_end, NULL);
     symtab_insert(c, &c->symbols, "raw_realloc", SYM_FUNC, fn_ptr, NULL);
     symtab_insert(c, &c->symbols, "add",         SYM_FUNC, fn_ptr, NULL);
