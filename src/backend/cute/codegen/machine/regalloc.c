@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdint.h>
 
 void ncg_ra_result_init(NcgRegAllocResult *r) {
     if (!r) return;
@@ -30,20 +31,175 @@ void ncg_ra_result_free(NcgRegAllocResult *r) {
     memset(r, 0, sizeof(*r));
 }
 
-static int max_i(int a, int b) { return a > b ? a : b; }
-static int min_i(int a, int b) { return a < b ? a : b; }
+//args are emitted as IR_ARG before the call, but they are read at the call itself
+int ncg_ir_call_args(const IrFunc *fn, int idx, int *arg_v) {
+    int argc = (int)fn->insts[idx].imm;
+    int n = 0;
+    for (int z = 0; z < NCG_MAX_CALL_ARGS; z++) arg_v[z] = -1;
+    for (int j = idx - 1; j >= 0; j--) {
+        const IrInst *p = &fn->insts[j];
+        if (p->op == IR_CALL || p->op == IR_CALL_INDIRECT) break;
+        if (p->op != IR_ARG) continue;
+        int k = (int)p->imm;
+        if (k < 0 || k >= NCG_MAX_CALL_ARGS) continue;
+        if (k + 1 > n) n = k + 1;
+        if (arg_v[k] < 0) arg_v[k] = p->a;
+    }
+    if (argc > 0 && argc <= NCG_MAX_CALL_ARGS) n = argc;
+    return n;
+}
 
-static void touch_vreg(int *first, int *last, int *uses, int nv, int v, int pos) {
-    if (v < 0 || v >= nv) return;
-    if (first[v] < 0) first[v] = pos;
-    last[v] = pos;
-    uses[v]++;
+//registers read and written by one ir instruction
+static void ir_use_def(const IrFunc *fn, int idx, int *uses, int *n_uses, int *def) {
+    const IrInst *in = &fn->insts[idx];
+    *n_uses = 0;
+    *def = -1;
+    switch (in->op) {
+        case IR_NOP: case IR_LABEL: case IR_JMP: case IR_ARG:
+            break;
+        case IR_IMM: case IR_FIMM: case IR_LEA_STR: case IR_LEA_FUNC: case IR_LEA_LOCAL:
+            *def = in->dst;
+            break;
+        case IR_COPY: case IR_NEG: case IR_NOT: case IR_BNOT: case IR_FNEG:
+        case IR_I2F: case IR_F2I: case IR_LOAD:
+            uses[(*n_uses)++] = in->a;
+            *def = in->dst;
+            break;
+        case IR_STORE:
+            uses[(*n_uses)++] = in->a;
+            uses[(*n_uses)++] = in->b;
+            break;
+        case IR_JZ: case IR_JNZ: case IR_YIELD:
+            uses[(*n_uses)++] = in->a;
+            break;
+        case IR_RET:
+            uses[(*n_uses)++] = in->a;
+            if (in->imm >= 2) uses[(*n_uses)++] = in->b;
+            break;
+        case IR_CALL: case IR_CALL_INDIRECT:
+            *n_uses = ncg_ir_call_args(fn, idx, uses);
+            if (in->op == IR_CALL_INDIRECT) uses[(*n_uses)++] = in->a;
+            *def = in->dst;
+            break;
+        case IR_COMMENT:
+            if (in->name && strcmp(in->name, "__store_sret") == 0)
+                uses[(*n_uses)++] = in->a;
+            else
+                *def = in->dst;
+            break;
+        default:
+            uses[(*n_uses)++] = in->a;
+            uses[(*n_uses)++] = in->b;
+            *def = in->dst;
+            break;
+    }
+}
+
+static int bit_get(const uint64_t *s, int v) { return (int)((s[v >> 6] >> (v & 63)) & 1u); }
+static void bit_set(uint64_t *s, int v) { s[v >> 6] |= (uint64_t)1 << (v & 63); }
+static void bit_clear(uint64_t *s, int v) { s[v >> 6] &= ~((uint64_t)1 << (v & 63)); }
+
+//
+//backward dataflow over the ir control flow graph, so that values carried
+//around a loop back edge stay live for the whole loop.
+//fills first/last with the hull of positions where each vreg is live.
+//
+static int compute_ranges(const IrFunc *fn, int nv, int *first, int *last) {
+    int n = fn->inst_count;
+    int words = (nv + 63) / 64;
+    int max_lab = 0;
+    for (int i = 0; i < n; i++)
+        if (fn->insts[i].op == IR_LABEL && fn->insts[i].imm >= max_lab)
+            max_lab = (int)fn->insts[i].imm + 1;
+    int *lab_at = (int *)malloc(sizeof(int) * (size_t)(max_lab + 1));
+    uint64_t *live = (uint64_t *)calloc((size_t)(n + 1) * (size_t)words, sizeof(uint64_t));
+    uint64_t *cur = (uint64_t *)calloc((size_t)words, sizeof(uint64_t));
+    if (!lab_at || !live || !cur) {
+        free(lab_at); free(live); free(cur);
+        return -1;
+    }
+    for (int i = 0; i <= max_lab; i++) lab_at[i] = n;
+    for (int i = 0; i < n; i++)
+        if (fn->insts[i].op == IR_LABEL && fn->insts[i].imm >= 0)
+            lab_at[fn->insts[i].imm] = i;
+
+    int uses[NCG_MAX_CALL_ARGS + 4];
+    int n_uses, def;
+    int changed = 1;
+    while (changed) {
+        changed = 0;
+        for (int i = n - 1; i >= 0; i--) {
+            const IrInst *in = &fn->insts[i];
+            memset(cur, 0, sizeof(uint64_t) * (size_t)words);
+            if (in->op != IR_JMP && in->op != IR_RET)
+                for (int w = 0; w < words; w++)
+                    cur[w] |= live[(size_t)(i + 1) * (size_t)words + (size_t)w];
+            if (in->op == IR_JMP || in->op == IR_JZ || in->op == IR_JNZ) {
+                int t = (in->imm >= 0 && in->imm < max_lab) ? lab_at[in->imm] : n;
+                for (int w = 0; w < words; w++)
+                    cur[w] |= live[(size_t)t * (size_t)words + (size_t)w];
+            }
+            ir_use_def(fn, i, uses, &n_uses, &def);
+            if (def >= 0 && def < nv) bit_clear(cur, def);
+            for (int k = 0; k < n_uses; k++)
+                if (uses[k] >= 0 && uses[k] < nv) bit_set(cur, uses[k]);
+            uint64_t *slot = live + (size_t)i * (size_t)words;
+            if (memcmp(slot, cur, sizeof(uint64_t) * (size_t)words) != 0) {
+                memcpy(slot, cur, sizeof(uint64_t) * (size_t)words);
+                changed = 1;
+            }
+        }
+    }
+
+    for (int p = 0; p < fn->n_params && p < nv; p++) {
+        first[p] = 0;
+        last[p] = 0;
+    }
+    for (int i = 0; i < n; i++) {
+        ir_use_def(fn, i, uses, &n_uses, &def);
+        const uint64_t *slot = live + (size_t)i * (size_t)words;
+        for (int v = 0; v < nv; v++) {
+            if (v != def && !bit_get(slot, v)) continue;
+            if (first[v] < 0) first[v] = i;
+            last[v] = i;
+        }
+    }
+    free(lab_at); free(live); free(cur);
+    return 0;
+}
+
+//
+//some vregs must stay in memory: arrays are indexed through the frame, and
+//an address of a local escapes with unknown extent. returns 0 when the whole
+//function has to stay on the stack.
+//
+static int mark_pinned(const IrFunc *fn, int nv, char *pinned) {
+    //gc scans only the stack, generators save vregs by index
+    if (fn->is_gc || fn->is_gen) return 0;
+    for (int i = 0; i < fn->inst_count; i++) {
+        const IrInst *in = &fn->insts[i];
+        int base = (int)in->imm, len = 0;
+        if (in->op == IR_LEA_LOCAL) return 0;
+        if (in->op == IR_COMMENT && in->name && in->name[0] == '!') return 0;
+        if (in->op == IR_LOAD && in->b > 0) len = in->b;
+        if (in->op == IR_STORE && !(in->name && strcmp(in->name, "ptr") == 0)) {
+            len = in->name ? atoi(in->name) : 0;
+            if (len <= 0) return 0;
+        }
+        for (int k = 0; k < len; k++)
+            if (base - k >= 0 && base - k < nv) pinned[base - k] = 1;
+    }
+    return 1;
 }
 
 static int cmp_start(const void *a, const void *b) {
     const NcgLiveInterval *x = (const NcgLiveInterval *)a;
     const NcgLiveInterval *y = (const NcgLiveInterval *)b;
     if (x->start != y->start) return x->start - y->start;
+    // shorter first when starts equal — better chance to fit in scarce pool
+    int lx = x->end - x->start;
+    int ly = y->end - y->start;
+    if (lx != ly) return lx - ly;
     return x->vreg - y->vreg;
 }
 
@@ -154,53 +310,34 @@ int ncg_regalloc_run(const IrFunc *fn, const NcgReg *pool, int n_pool, NcgRegAll
 
     int *first = (int *)malloc((size_t)nv * sizeof(int));
     int *last  = (int *)malloc((size_t)nv * sizeof(int));
-    int *uses  = (int *)calloc((size_t)nv, sizeof(int));
-    if (!first || !last || !uses) {
-        free(first); free(last); free(uses);
+    char *pinned = (char *)calloc((size_t)nv, 1);
+    if (!first || !last || !pinned) {
+        free(first); free(last); free(pinned);
         return -1;
     }
     for (int v = 0; v < nv; v++) { first[v] = -1; last[v] = -1; }
-
-    //
-    // Linear pass: record first/last use. Params are live from pos 0.
-    //
-    for (int p = 0; p < fn->n_params && p < nv; p++) {
-        first[p] = 0;
-        last[p] = 0;
-        uses[p]++;
-    }
-    for (int i = 0; i < fn->inst_count; i++) {
-        const IrInst *in = &fn->insts[i];
-        // uses before def
-        touch_vreg(first, last, uses, nv, in->a, i);
-        touch_vreg(first, last, uses, nv, in->b, i);
-        if (in->op == IR_LOAD || in->op == IR_STORE)
-            touch_vreg(first, last, uses, nv, (int)in->imm, i);
-        if (in->dst >= 0)
-            touch_vreg(first, last, uses, nv, in->dst, i);
-    }
-    // extend param last to at least first real use
-    for (int p = 0; p < fn->n_params && p < nv; p++) {
-        if (last[p] < first[p]) last[p] = first[p];
+    if (!mark_pinned(fn, nv, pinned)) n_pool = 0;
+    if (compute_ranges(fn, nv, first, last) != 0) {
+        free(first); free(last); free(pinned);
+        return -1;
     }
 
     // build interval array for live vregs only
     int n_iv = 0;
     for (int v = 0; v < nv; v++)
-        if (first[v] >= 0) n_iv++;
+        if (first[v] >= 0 && !pinned[v]) n_iv++;
     out->intervals = (NcgLiveInterval *)calloc((size_t)(n_iv > 0 ? n_iv : 1), sizeof(NcgLiveInterval));
     out->n_intervals = n_iv;
     int k = 0;
     for (int v = 0; v < nv; v++) {
-        if (first[v] < 0) {
-            out->vreg_map[v] = -2 - v; // unused -> spill home
+        if (first[v] < 0 || pinned[v]) {
+            out->vreg_map[v] = -2 - v;
             continue;
         }
         NcgLiveInterval *iv = &out->intervals[k++];
         iv->vreg = v;
         iv->start = first[v];
         iv->end = last[v] >= first[v] ? last[v] : first[v];
-        iv->uses = uses[v];
         iv->assigned = -1;
         iv->spilled = 0;
     }
@@ -250,14 +387,14 @@ int ncg_regalloc_run(const IrFunc *fn, const NcgReg *pool, int n_pool, NcgRegAll
     free(free_regs);
     free(first);
     free(last);
-    free(uses);
+    free(pinned);
     return 0;
 }
 
 int ncg_regalloc_for_target(const IrFunc *fn, NcgRegAllocResult *out) {
     const NcgTarget *t = ncg_target_current();
     if (!t || t->n_ra_pool <= 0) {
-        // no pool — all spill
+        // no pool - all spill
         return ncg_regalloc_run(fn, NULL, 0, out);
     }
     return ncg_regalloc_run(fn, t->r_ra_pool, t->n_ra_pool, out);
