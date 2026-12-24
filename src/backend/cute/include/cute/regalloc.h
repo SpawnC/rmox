@@ -18,10 +18,10 @@
 
 typedef struct NcgLiveInterval {
     int vreg;
-    int start; // first def or use position
-    int end;   // last use position
+    int start; 
+    int end;   
     int uses;
-    int assigned; // phys or -1
+    int assigned; 
     int spilled;
 } NcgLiveInterval;
 
@@ -39,6 +39,11 @@ void ncg_ra_result_free(NcgRegAllocResult *r);
 
 // Build intervals + linear scan. pool/n_pool from target callee-saved + temps.
 int ncg_regalloc_run(const IrFunc *fn, const NcgReg *pool, int n_pool, NcgRegAllocResult *out);
+
+#define NCG_MAX_CALL_ARGS 64
+
+//collect the arg vregs of the call at fn->insts[idx], returns the arg count
+int ncg_ir_call_args(const IrFunc *fn, int idx, int *arg_v);
 
 // Convenience: fill pool from current target and run.
 int ncg_regalloc_for_target(const IrFunc *fn, NcgRegAllocResult *out);
