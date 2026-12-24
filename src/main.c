@@ -2,9 +2,13 @@
 
 //
 // Role: compiler driver.
-// Parses flags, runs lexer/parser/checker/semantic/IR, then NASM or -native.
+// Parses flags, runs frontend+IR, then native codegen (default) or legacy -nasm.
 //
-#define _POSIX_C_SOURCE 200809L
+// expose POSIX under -std=c11
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include "compiler.h"
 #include "backend/cute/include/cute/target.h"
 #include <stdio.h>
@@ -215,66 +219,25 @@ static char *read_file(const char *path) {
 
 static void usage(const char *prog) {
     fprintf(stderr,
-        "rMox compiler (rmoxc) %s - IR -> x86-64\n"
+        "rMox compiler (rmoxc) %s - native codegen\n"
         "Usage: %s [options] <file.rmx>\n"
         "\n"
         "Options:\n"
-        "  -o <file>     output file (default: a.out binary, or *.asm with -S)\n"
-        "  -S            emit NASM assembly only (do not assemble/link)\n"
-        "  -c            assemble to object file only (no link)\n"
-        "  -run          compile, link, and execute immediately\n"
+        "  -o <file>     output binary (default: a.out)\n"
+        "  -c            object file only (.o, no link)\n"
+        "  -run          compile, link, and run\n"
+        "  -target <isa> x86_64 (default) or aarch64\n"
+        "  -native       accepted for compatibility (always on)\n"
         "  -v, --version print version and exit\n"
         "  --verbose     extra progress messages\n"
         "  --help        show this help\n"
         "\n"
-        "Pipeline: parse -> import -> check -> semantic -> IR -> NASM\n"
-        "          -> nasm -f elf64 -> ld  (when not -S)\n"
-        "Set NASM=/path/to/nasm if it is not on PATH.\n",
+        "Pipeline: parse -> check -> semantic -> IR -> native ELF -> gcc link\n"
+        "No NASM backend. Object code is emitted directly.\n",
         RMOX_VERSION_STRING, prog);
 }
 
 
-static int find_nasm(char *path, size_t path_sz) {
-    const char *env = getenv("NASM");
-    if (env && env[0] && access(env, X_OK) == 0) {
-        snprintf(path, path_sz, "%s", env);
-        return 1;
-    }
-    static const char *candidates[] = {
-        "nasm",
-        "/tmp/nasm-install/bin/nasm",
-        "/usr/bin/nasm",
-        "/usr/local/bin/nasm",
-        NULL
-    };
-    for (int i = 0; candidates[i]; i++) {
-        if (strchr(candidates[i], '/')) {
-            if (access(candidates[i], X_OK) == 0) {
-                snprintf(path, path_sz, "%s", candidates[i]);
-                return 1;
-            }
-        } else {
-
-            const char *pathenv = getenv("PATH");
-            if (!pathenv) continue;
-            char buf[4096];
-            snprintf(buf, sizeof buf, "%s", pathenv);
-            char *dir = buf;
-            while (dir && *dir) {
-                char *colon = strchr(dir, ':');
-                if (colon) *colon = '\0';
-                char full[4600];
-                snprintf(full, sizeof full, "%s/%s", dir, candidates[i]);
-                if (access(full, X_OK) == 0) {
-                    snprintf(path, path_sz, "%s", full);
-                    return 1;
-                }
-                dir = colon ? colon + 1 : NULL;
-            }
-        }
-    }
-    return 0;
-}
 
 static int ends_with(const char *s, const char *suf) {
     size_t ls = strlen(s), lf = strlen(suf);
@@ -282,28 +245,6 @@ static int ends_with(const char *s, const char *suf) {
 }
 
 
-
-static int path_is_safe(const char *p) {
-    if (!p || !*p) return 0;
-    for (const unsigned char *s = (const unsigned char *)p; *s; s++) {
-        unsigned char c = *s;
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-            (c >= '0' && c <= '9') || c == '/' || c == '.' ||
-            c == '_' || c == '-' || c == '+')
-            continue;
-        return 0;
-    }
-    return 1;
-}
-
-static int run_cmd(const char *cmd, int verbose) {
-    if (verbose)
-        fprintf(stderr, "rmoxc: %s\n", cmd);
-    int st = system(cmd);
-    if (st == -1) return 127;
-    if (WIFEXITED(st)) return WEXITSTATUS(st);
-    return 1;
-}
 
 
 #define MAX_IMPORTED 512
@@ -620,10 +561,8 @@ int main(int argc, char **argv) {
     const char *input  = NULL;
     const char *output = NULL;
     int verbose = 0;
-    int asm_only = 0;
     int obj_only = 0;
     int do_run = 0;
-    int native_backend = 0;
     const char *target_name = "x86_64";
 
 
@@ -631,13 +570,17 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             output = argv[++i];
         } else if (strcmp(argv[i], "-S") == 0) {
-            asm_only = 1;
+            fprintf(stderr, "rmoxc: -S (NASM assembly) was removed; use -c for object files\n");
+            return 1;
         } else if (strcmp(argv[i], "-c") == 0) {
             obj_only = 1;
         } else if (strcmp(argv[i], "-run") == 0) {
             do_run = 1;
         } else if (strcmp(argv[i], "-native") == 0) {
-            native_backend = 1;
+            // always on; kept for scripts
+        } else if (strcmp(argv[i], "-nasm") == 0) {
+            fprintf(stderr, "rmoxc: -nasm backend was removed; native codegen is the only backend\n");
+            return 1;
         } else if (strcmp(argv[i], "-target") == 0) {
             if (i + 1 >= argc) {
                 fprintf(stderr, "rmoxc: -target needs x86_64 or aarch64\n");
@@ -651,10 +594,9 @@ int main(int argc, char **argv) {
             }
             if (strcmp(target_name, "arm64") == 0) target_name = "aarch64";
             if (strcmp(target_name, "x64") == 0) target_name = "x86_64";
-            native_backend = 1;
 
         } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
-            printf("rmoxc %s (IR+NASM default, -native, deps, rmh)\n", RMOX_VERSION_STRING);
+            printf("rmoxc %s (native only, deps, rmh)\n", RMOX_VERSION_STRING);
             return 0;
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
@@ -671,213 +613,3 @@ int main(int argc, char **argv) {
     }
 
     if (!input) {
-        usage(argv[0]);
-        return 1;
-    }
-
-
-    if (!output) {
-        if (asm_only) output = "a.out.asm";
-        else if (obj_only) output = "a.out.o";
-        else if (do_run) output = "/tmp/rmox_run.bin";
-        else output = "a.out";
-    }
-    if (do_run) {
-        asm_only = 0;
-        obj_only = 0;
-    }
-
-    if (ends_with(output, ".asm") || ends_with(output, ".s"))
-        asm_only = 1;
-    if (ends_with(output, ".o") && !asm_only)
-        obj_only = 1;
-
-    if (verbose)
-        fprintf(stderr, "rmoxc: compiling %s -> %s%s\n", input, output,
-                asm_only ? " (asm)" : obj_only ? " (obj)" : " (binary)");
-
-    char *source = read_file(input);
-    if (!source) return 1;
-
-    Compiler c;
-    memset(&c, 0, sizeof c);
-
-
-    lexer_init(&c, input, source);
-    AstNode *program = parse_program(&c);
-    if (c.error_count > 0) {
-        fprintf(stderr, "rmoxc: %d error(s) in parse phase\n", c.error_count);
-        free(source);
-        return 1;
-    }
-
-
-    mark_imported(input);
-    if (!resolve_imports_in(&c, program, input)) {
-        fprintf(stderr, "rmoxc: import resolution failed\n");
-        free(source);
-        return 1;
-    }
-    if (c.error_count > 0) {
-        fprintf(stderr, "rmoxc: %d error(s) in import phase\n", c.error_count);
-        free(source);
-        return 1;
-    }
-
-
-    if (!check_names(&c, program)) {
-        fprintf(stderr, "rmoxc: name check failed\n");
-        free(source);
-        return 1;
-    }
-
-
-    if (!semantic_analyze(&c, program)) {
-        fprintf(stderr, "rmoxc: semantic analysis failed\n");
-        free(source);
-        return 1;
-    }
-
-
-    char asm_path[512];
-    char obj_path[512];
-    int temp_asm = 0;
-    int temp_obj = 0;
-
-    if (asm_only) {
-        snprintf(asm_path, sizeof asm_path, "%s", output);
-    } else {
-        snprintf(asm_path, sizeof asm_path, "%s.rmox.asm", output);
-        temp_asm = 1;
-    }
-
-    if (native_backend) {
-        // select ISA for -native object emission
-        if (strcmp(target_name, "aarch64") == 0)
-            ncg_target_set(ncg_target_aarch64());
-        else
-            ncg_target_set(ncg_target_x86_64());
-
-        char obj_path[1024];
-        if (obj_only || ends_with(output, ".o"))
-            snprintf(obj_path, sizeof obj_path, "%s", output);
-        else
-            snprintf(obj_path, sizeof obj_path, "%s.o", output);
-        extern bool ncg_compile_to_obj(Compiler *c, AstNode *program, const char *obj_path);
-        if (!ncg_compile_to_obj(&c, program, obj_path)) {
-            return 1;
-        }
-        if (obj_only || ends_with(output, ".o")) {
-            if (verbose) printf("rmoxc: -native wrote %s\n", obj_path);
-            return c.had_error ? 1 : 0;
-        }
-        //link with ld
-        {
-            char cmd[2048];
-            {
-                const char *rt = find_native_rt(argv[0]);
-                snprintf(cmd, sizeof cmd, "gcc -no-pie -o %s %s %s", output, obj_path, rt);
-            }
-
-            int st = system(cmd);
-            if (st != 0) {
-                fprintf(stderr, "rmoxc: -native: ld failed for %s\n", obj_path);
-                return 1;
-            }
-            if (verbose) printf("rmoxc: -native %s -> %s\n", obj_path, output);
-            if (do_run) {
-                char runc[1100];
-                snprintf(runc, sizeof runc, "%s", output);
-                int rc = system(runc);
-                return WIFEXITED(rc) ? WEXITSTATUS(rc) : 1;
-            }
-            return 0;
-        }
-    }
-    if (!ir_compile(&c, program, asm_path)) {
-        fprintf(stderr, "rmoxc: code generation failed\n");
-        free(source);
-        return 1;
-    }
-
-    if (asm_only) {
-        printf("rmoxc: %s -> %s\n", input, asm_path);
-        compiler_free_ast(&c);
-        free(source);
-        return 0;
-    }
-
-
-    char nasm[512];
-    if (!path_is_safe(output) || !path_is_safe(asm_path)) {
-        fprintf(stderr, "rmoxc: unsafe output path (refusing shell metacharacters)\n");
-        free(source);
-        return 1;
-    }
-
-    if (!find_nasm(nasm, sizeof nasm)) {
-        fprintf(stderr,
-            "rmoxc: nasm not found - assembly left at %s\n"
-            "        install nasm or set NASM=/path/to/nasm\n"
-            "        (or use -S to emit assembly only)\n",
-            asm_path);
-        free(source);
-        return 1;
-    }
-
-    if (obj_only) {
-        snprintf(obj_path, sizeof obj_path, "%s", output);
-    } else {
-        snprintf(obj_path, sizeof obj_path, "%s.rmox.o", output);
-        temp_obj = 1;
-    }
-
-    {
-        char cmd[2048];
-        snprintf(cmd, sizeof cmd, "\"%s\" -f elf64 -o \"%s\" \"%s\"",
-                 nasm, obj_path, asm_path);
-        int rc = run_cmd(cmd, verbose);
-        if (rc != 0) {
-            fprintf(stderr, "rmoxc: nasm failed (exit %d)\n", rc);
-            free(source);
-            return 1;
-        }
-    }
-
-    if (obj_only) {
-        if (temp_asm) unlink(asm_path);
-        printf("rmoxc: %s -> %s\n", input, obj_path);
-        free(source);
-        return 0;
-    }
-
-
-    {
-        char cmd[2048];
-        snprintf(cmd, sizeof cmd, "ld -o \"%s\" \"%s\"", output, obj_path);
-        int rc = run_cmd(cmd, verbose);
-        if (rc != 0) {
-            fprintf(stderr, "rmoxc: ld failed (exit %d)\n", rc);
-            free(source);
-            return 1;
-        }
-    }
-
-    if (temp_asm) unlink(asm_path);
-    if (temp_obj) unlink(obj_path);
-
-    printf("rmoxc: %s -> %s\n", input, output);
-
-    if (do_run) {
-        char cmd[1024];
-        snprintf(cmd, sizeof cmd, "\"%s\"", output);
-        int rc = run_cmd(cmd, verbose);
-        compiler_free_ast(&c);
-        free(source);
-        return rc;
-    }
-
-    compiler_free_ast(&c);
-    free(source);
-    return 0;
-}
