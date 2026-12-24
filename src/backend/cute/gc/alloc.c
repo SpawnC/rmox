@@ -1,4 +1,9 @@
 //alloc.c
+// expose POSIX under -std=c11
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include "internal.h"
 
 static void *payload_of(GcBlock *b) {
@@ -32,6 +37,7 @@ void *gc_alloc(size_t size, GcTypeId type_id, GcFlags flags) {
     }
     b->header.type_id = type_id;
     b->header.flags = flags & ~GC_FLAG_MARKED;
+    if (size) memset(b->payload, 0, size);
     gc_heap_link_object(b);
     g_heap.stats.allocations++;
     g_heap.stats.allocated_bytes += size;
