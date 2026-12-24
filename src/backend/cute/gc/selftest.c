@@ -107,6 +107,31 @@ static void test_stress_collect(void) {
     gc_shutdown();
 }
 
+
+static void test_typeinfo_fields(void) {
+    gc_init(NULL);
+    gc_enter_gc_func();
+    // type id 100: two pointer fields at 0 and 8
+    size_t offs[2] = { 0, 8 };
+    gc_register_type(100, 16, offs, 2, NULL, NULL);
+    void *root = NULL;
+    gc_register_root(&root);
+    void *node = gc_alloc(16, 100, 0);
+    void *leaf = gc_alloc(8, GC_TYPE_RAW, GC_FLAG_ATOMIC);
+    void **slots = (void **)node;
+    slots[0] = leaf;
+    slots[1] = NULL;
+    root = node;
+    void *junk = gc_alloc(32, GC_TYPE_RAW, 0);
+    (void)junk;
+    gc_collect();
+    expect(gc_debug_is_payload(node), "typed node live");
+    expect(gc_debug_is_payload(leaf), "typed child live via field");
+    gc_unregister_root(&root);
+    gc_leave_gc_func();
+    gc_shutdown();
+}
+
 int gc_selftest_main(void) {
     failed = 0;
     test_basic_alloc_collect();
@@ -115,6 +140,7 @@ int gc_selftest_main(void) {
     test_pin();
     test_stack_bounds();
     test_stress_collect();
+    test_typeinfo_fields();
     if (failed) {
         fprintf(stderr, "gc selftest: %d failed\n", failed);
         return 1;
