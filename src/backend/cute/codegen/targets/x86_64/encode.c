@@ -1,6 +1,8 @@
 //encode.c
+//
 // x86-64 byte encoder (targets/x86_64 only).
 // Registered as NcgTarget.encode. Mid-end uses ncg_encode() only.
+//
 #include <stdio.h>
 #include <string.h>
 #include "../../../include/cute/machine.h"
@@ -158,6 +160,19 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
             ncg_buf_u8(b, 0x48);
             ncg_buf_u8(b, 0x99);
             break;
+        case NCG_OP_SDIV:
+        case NCG_OP_SREM: {
+            //idiv is tied to rax:rdx, so dst must be rax
+            if (d != NCG_REG_RAX || s == NCG_REG_RAX || s == NCG_REG_RDX) return -1;
+            ncg_buf_u8(b, 0x48);
+            ncg_buf_u8(b, 0x99);
+            emit_rex(b, 1, 0, 0, ncg_reg_is_extended(s));
+            ncg_buf_u8(b, 0xF7);
+            emit_modrm(b, 3, 7, ncg_reg_code(s));
+            if (ins->op == NCG_OP_SREM)
+                emit_mov_rr(b, NCG_REG_RAX, NCG_REG_RDX);
+            break;
+        }
         case NCG_OP_IDIV: {
             int rb = ncg_reg_is_extended(d);
             emit_rex(b, 1, 0, 0, rb);
@@ -413,3 +428,4 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
     }
     return (int)(b->len - start);
 }
+
