@@ -1,9 +1,7 @@
 //asm_native.c
-//
-// Restricted inline asm for -native.
-// Enough for syscalls, register/memory ALU, and simple control flow.
-// Not a full assembler: no macros, sections, AVX, or memory-memory ops.
-//
+//Restricted inline asm for -native.
+//Enough for syscalls, register/memory ALU, and simple control flow.
+//Not a full assembler: no macros, sections, AVX, or memory-memory ops.
 #include "asm_native.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -12,16 +10,6 @@
 
 static void skip_ws(const char **p) {
     while (**p && isspace((unsigned char)**p)) (*p)++;
-}
-
-static int starts_with_ci(const char *s, const char *kw) {
-    while (*kw) {
-        char a = *s++, b = *kw++;
-        if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
-        if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
-        if (a != b) return 0;
-    }
-    return 1;
 }
 
 static int parse_reg(const char **pp, NcgReg *out) {
@@ -175,7 +163,7 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
     memset(&in, 0, sizeof(in));
 
     if (strcmp(mnem, "nop") == 0) {
-        // xchg eax,eax as nop alternative: xor rax,rax would clobber — skip true nop
+        // xchg eax,eax as nop alternative: xor rax,rax would clobber - skip true nop
         // encode via COMMENT noop: use mov rax,rax
         in.op = NCG_OP_MOV_RR; in.dst = NCG_REG_RAX; in.src = NCG_REG_RAX;
         ncg_lower_push(out, in);
@@ -192,7 +180,7 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
     }
     if (strcmp(mnem, "push") == 0) {
         NcgReg r; if (!parse_reg(&p, &r)) return fail(err, err_sz, "push: expected reg");
-        in.op = NCG_OP_PUSH; in.src = r; ncg_lower_push(out, in); return 0;
+        in.op = NCG_OP_PUSH; in.dst = r; ncg_lower_push(out, in); return 0;
     }
     if (strcmp(mnem, "pop") == 0) {
         NcgReg r; if (!parse_reg(&p, &r)) return fail(err, err_sz, "pop: expected reg");
@@ -227,14 +215,14 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
     if (strcmp(mnem, "call") == 0) {
         NcgReg r;
         if (parse_reg(&p, &r)) {
-            in.op = NCG_OP_CALL_R; in.src = r; ncg_lower_push(out, in); return 0;
+            in.op = NCG_OP_CALL_R; in.dst = r; ncg_lower_push(out, in); return 0;
         }
         return fail(err, err_sz, "call: only call reg supported in -native asm");
     }
 
     if (strcmp(mnem, "idiv") == 0) {
         NcgReg r; if (!parse_reg(&p, &r)) return fail(err, err_sz, "idiv: expected reg");
-        in.op = NCG_OP_IDIV; in.src = r; ncg_lower_push(out, in); return 0;
+        in.op = NCG_OP_IDIV; in.dst = r; ncg_lower_push(out, in); return 0;
     }
     if (strcmp(mnem, "neg") == 0 || strcmp(mnem, "not") == 0) {
         NcgReg r; if (!parse_reg(&p, &r)) return fail(err, err_sz, "unary: expected reg");
@@ -335,6 +323,46 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
     return fail(err, err_sz, "unsupported asm mnemonic in -native");
 }
 
+//
+//reject anything after the expected operands, otherwise text is silently lost.
+//a ';' starts a comment.
+//
+static int check_operands(const char *line) {
+    const char *p = line;
+    skip_ws(&p);
+    if (!*p || *p == ';') return 0;
+    char mnem[16];
+    int mi = 0;
+    while (*p && !isspace((unsigned char)*p) && *p != ';' && mi < 15)
+        mnem[mi++] = (char)tolower((unsigned char)*p++);
+    mnem[mi] = 0;
+    //label definitions are parsed by lower_line
+    if (mi > 0 && mnem[mi - 1] == ':') return 0;
+    int want = 2;
+    if (!strcmp(mnem, "nop") || !strcmp(mnem, "ret") || !strcmp(mnem, "syscall") ||
+        !strcmp(mnem, "cqo") || !strcmp(mnem, "cqd"))
+        want = 0;
+    else if (mnem[0] == 'j' || !strcmp(mnem, "push") || !strcmp(mnem, "pop") ||
+             !strcmp(mnem, "call") || !strcmp(mnem, "idiv") ||
+             !strcmp(mnem, "neg") || !strcmp(mnem, "not"))
+        want = 1;
+    int count = 0, depth = 0, in_tok = 0, gap = 0;
+    for (; *p && *p != ';'; p++) {
+        if (*p == '[') depth++;
+        if (*p == ']') depth--;
+        if (*p == ',' && depth == 0) {
+            in_tok = gap = 0;
+        } else if (isspace((unsigned char)*p)) {
+            if (in_tok && depth == 0) gap = 1;
+        } else {
+            if (gap && depth == 0) return -1;
+            if (!in_tok) { in_tok = 1; count++; }
+        }
+    }
+    return count == want ? 0 : -1;
+}
+
+//lines end at a real newline or at a literal backslash n from a string literal
 int ncg_inline_asm_lower(NcgLowerResult *out, const char *text, char *err, int err_sz) {
     if (!out || !text) return fail(err, err_sz, "null asm");
     AsmLab labs[ASM_LAB_MAX];
@@ -343,10 +371,15 @@ int ncg_inline_asm_lower(NcgLowerResult *out, const char *text, char *err, int e
     const char *p = text;
     while (*p) {
         int n = 0;
-        while (*p && *p != '\n' && n + 1 < (int)sizeof line)
+        while (*p && *p != '\n' && !(p[0] == '\\' && p[1] == 'n') && n + 1 < (int)sizeof line)
             line[n++] = *p++;
         line[n] = 0;
         if (*p == '\n') p++;
+        else if (p[0] == '\\' && p[1] == 'n') p += 2;
+        if (check_operands(line) != 0)
+            return fail(err, err_sz, "bad operand list (one instruction per line)");
+        char *semi = strchr(line, ';');
+        if (semi) *semi = 0;
         if (lower_line(out, line, labs, &nlab, err, err_sz) != 0)
             return -1;
     }
