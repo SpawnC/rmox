@@ -87,3 +87,11 @@ size_t gc_type_ptr_field_offset(GcTypeId id, int index) {
     if (!ti || index < 0 || (size_t)index >= ti->n_offsets) return (size_t)-1;
     return ti->offsets[index];
 }
+
+
+//
+// Register a type with an arbitrary list of pointer field offsets.
+//
+void gc_register_offsets(GcTypeId id, size_t struct_size, const size_t *offs, size_t n) {
+    gc_register_type(id, struct_size, offs, n, NULL, NULL);
+}
