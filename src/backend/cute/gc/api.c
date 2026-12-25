@@ -51,3 +51,21 @@ int gc_try_alloc(size_t size, GcTypeId type_id, void **out) {
     *out = (void *)b->payload;
     return 0;
 }
+
+void gc_print_stats(void) {
+    GcStats st;
+    gc_get_stats(&st);
+    fprintf(stderr,
+            "rmox-gc: allocs=%llu bytes=%llu collects=%llu live_obj=%llu live_bytes=%llu freed=%llu\n",
+            (unsigned long long)st.allocations,
+            (unsigned long long)st.allocated_bytes,
+            (unsigned long long)st.collections,
+            (unsigned long long)st.live_objects,
+            (unsigned long long)st.live_bytes,
+            (unsigned long long)st.freed_objects);
+}
+
+//language builtin gc_used(): bytes held by objects not yet freed
+long gc_used(void) {
+    return (long)g_heap.heap_used;
+}
