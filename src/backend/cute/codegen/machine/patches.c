@@ -45,6 +45,7 @@ int ncg_patches_apply(NcgBuf *b, NcgPatchList *p, const size_t *label_offs, int 
         NcgPatch *pt = &p->items[i];
         if (pt->label_id < 0 || pt->label_id >= nlabels) return -1;
         size_t target = label_offs[pt->label_id];
+        if (target == (size_t)-1) return -1; //branch to a label that was never placed
         if (is_a64) {
             //
             // AArch64: patch the 32-bit insn at `at`.
