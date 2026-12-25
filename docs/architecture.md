@@ -1,33 +1,35 @@
 # rMox architecture
 
-Compiler structure for **2.5**: source → IR → NASM (default) or `-native` ELF.
+Compiler structure for **2.5**: source → IR → native machine code → ELF → link.
 
 ## Goals
 
 - C-like systems language, readable syntax
 - Explicit memory by default; optional `gc` regions
-- One IR, two backends:
-  - **default:** IR → NASM → `nasm` → `ld` / `gcc`
-  - **optional:** IR → `ncg_` machine code → ELF64 → link with `rmox_rt.c`
+- One IR, one backend: native codegen under `src/backend/cute/`
+- Targets: **x86_64** and **aarch64** via `NcgTarget` vtable
 
 ## Pipeline
 
 ```text
 source.rmx
   → lexer / parser / checker / semantic
-  → IR (src/backend/ir.c)
-  → either:
-       emit.c  → .asm → nasm → .o → link
-       or -native:
-       lower.c (+ regalloc) → encode(target) → ELF .o → link + runtime
+  → IR (src/backend/ir.c, lower_expr/stmt, opt)
+  → ncg_native.c
+       lower.c (+ regalloc)
+       encode(target x86_64 | aarch64)
+       ELF .o
+  → gcc links .o + rmox_rt.c + gc_bundle.c
 ```
+
+The NASM / `emit.c` path was removed.
 
 ## Source layout (backend)
 
 ```text
 src/backend/
-  ir.c emit.c lower_*.c opt.c
-  ncg_native.c          -native driver
+  ir.c lower_*.c opt.c
+  ncg_native.c          native driver
   cute/
     codegen/
       lowering/         IR → NcgInst (lower.c, asm_native)
@@ -37,8 +39,8 @@ src/backend/
         x86_64/         encode + ABI
         aarch64/        same file set
     object/             ELF writer (e_machine from target)
-    runtime/            rmox_rt.c
-    gc/                 optional collector
+    runtime/            rmox_rt.c, gc_bundle.c
+    gc/                 mark-sweep collector
     include/cute/       target.h, machine.h, regalloc.h, …
 ```
 
@@ -49,19 +51,17 @@ src/backend/
 - `encode` function pointer
 - pointer size, stack align, arg count
 - role regs: `r_ret`, `r_ret_hi`, `r_scratch*`, `r_fp`, `r_sp`, `r_arg[]`
-- callee-saved list and **RA pool** (callee-saved phys regs)
+- callee-saved list and RA pool
 
-`ncg_encode()` always dispatches through the current target. x86 bytes do not live in a shared `machine/encoder` hard-coded path.
+`ncg_encode()` always dispatches through the current target. Encoding is not hard-coded to x86 in shared machine code.
 
 ## Register allocation
 
 `machine/regalloc.c` — linear-scan:
 
 1. Build live intervals from IR order
-2. Assign from target `r_ra_pool`
-3. Spill to fixed stack homes
-
-Phys assignment is on by default; `RMOX_RA=0` forces full spill.
+2. Assign from target pool when `RMOX_RA=1`
+3. Otherwise spill all to fixed stack homes
 
 ## Object files
 
@@ -71,18 +71,18 @@ Phys assignment is on by default; `RMOX_RA=0` forces full spill.
 
 | flag | meaning |
 |------|---------|
-| (default) | NASM path |
-| `-native` | machine codegen + ELF |
-| `-target x86_64` \| `aarch64` | ISA for `-native` |
+| (default) | native codegen + link |
+| `-native` | same (compat) |
+| `-target x86_64` \| `aarch64` | ISA |
 | `-c` | object only |
-| `-S` | leave assembly (NASM path) |
+| `-run` | compile, link, run |
+| `-nasm` / `-S` | removed |
 
 ## Examples
 
-Curated suite under `examples/e_*.rmx` (hello, arith, control, functions, arrays, …).
-
 ```bash
-./rmoxc examples/e_arith.rmx -native -o /tmp/e_arith
+./rmoxc examples/e_arith.rmx -o /tmp/e_arith
 /tmp/e_arith
-# 13 7 30 3 1
 ```
+
+Native suite: `scripts/run_native_tests.sh`.
