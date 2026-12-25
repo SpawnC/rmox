@@ -49,8 +49,10 @@ void gc_unregister_root(void **slot) {
 
 void gc_push_frame(void) {
     if (!g_heap.initialized) gc_init(NULL);
-    if (g_heap.frame_depth >= GC_MAX_FRAME_DEPTH)
-        gc_panic("gc: frame stack overflow");
+    if (g_heap.frame_depth >= GC_MAX_FRAME_DEPTH) {
+        g_heap.frame_depth++; //deep recursion: count only, roots come from the stack scan
+        return;
+    }
     g_heap.frame_root_base[g_heap.frame_depth] = g_heap.root_count;
     g_heap.frames[g_heap.frame_depth].start = g_heap.root_count;
     g_heap.frames[g_heap.frame_depth].count = 0;
@@ -60,6 +62,7 @@ void gc_push_frame(void) {
 void gc_pop_frame(void) {
     if (g_heap.frame_depth <= 0) return;
     g_heap.frame_depth--;
+    if (g_heap.frame_depth >= GC_MAX_FRAME_DEPTH) return;
     int base = g_heap.frame_root_base[g_heap.frame_depth];
     if (base < 0) base = 0;
     if (base <= g_heap.root_count) g_heap.root_count = base;
@@ -72,7 +75,8 @@ void gc_frame_root(void **slot) {
         return;
     }
     gc_register_root(slot);
-    g_heap.frames[g_heap.frame_depth - 1].count++;
+    if (g_heap.frame_depth <= GC_MAX_FRAME_DEPTH)
+        g_heap.frames[g_heap.frame_depth - 1].count++;
 }
 
 int gc_root_count(void) {
