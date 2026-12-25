@@ -70,6 +70,9 @@ static GcSegment *segment_new(size_t capacity) {
     s->capacity = capacity;
     s->used = 0;
     s->next = NULL;
+    size_t words = capacity / GC_ALIGN / 64 + 1;
+    s->starts = (uint64_t *)gc_xmalloc(words * sizeof(uint64_t));
+    memset(s->starts, 0, words * sizeof(uint64_t));
     memset(s->base, 0, capacity);
     return s;
 }
@@ -77,6 +80,7 @@ static GcSegment *segment_new(size_t capacity) {
 static void segment_free_all(GcSegment *s) {
     while (s) {
         GcSegment *n = s->next;
+        gc_xfree(s->starts);
         gc_xfree(s->base);
         gc_xfree(s);
         s = n;
@@ -152,6 +156,14 @@ GcBlock *gc_heap_alloc_block(size_t payload) {
 
     GcBlock *reuse = freelist_pop(payload);
     if (reuse) {
+        size_t have = GC_ALIGN_UP(sizeof(GcBlock) + reuse->header.size);
+        if (have >= total + sizeof(GcBlock) + GC_ALIGN) {
+            GcBlock *rest = (GcBlock *)((uint8_t *)reuse + total);
+            memset(rest, 0, sizeof(GcBlock));
+            rest->header.size = have - total - sizeof(GcBlock);
+            freelist_push(rest);
+            reuse->header.size = total - sizeof(GcBlock);
+        }
         //
         // Keep the original capacity. Shrinking size permanently lost
         // the rest of the block on later free/reuse.
@@ -183,6 +195,7 @@ GcBlock *gc_heap_alloc_block(size_t payload) {
 void gc_heap_link_object(GcBlock *b) {
     b->next_all = g_heap.all_objects;
     g_heap.all_objects = b;
+    gc_heap_set_live(b, 1);
 }
 
 void gc_heap_unlink_and_free(GcBlock *b) {
@@ -199,6 +212,7 @@ void gc_heap_unlink_and_free(GcBlock *b) {
     else
         g_heap.heap_used = 0;
     b->header.flags = 0;
+    gc_heap_set_live(b, 0);
     freelist_push(b);
 }
 
@@ -254,12 +268,26 @@ void gc_default_config(GcConfig *cfg) {
     cfg->strict_gc_funcs = 1;
 }
 
+static void print_stats(void) {
+    fprintf(stderr, "gc: %llu collections, %llu allocs, %llu freed, %zu KB in use, %zu KB heap\n",
+            (unsigned long long)g_heap.stats.collections,
+            (unsigned long long)g_heap.stats.allocations,
+            (unsigned long long)g_heap.stats.freed_objects,
+            g_heap.heap_used / 1024, g_heap.heap_capacity / 1024);
+}
+
 int gc_init(const GcConfig *cfg) {
     if (g_heap.initialized) return 0;
     memset(&g_heap, 0, sizeof(g_heap));
     bins_init();
     if (cfg) g_heap.cfg = *cfg;
     else gc_default_config(&g_heap.cfg);
+    const char *mb = getenv("RMOX_GC_MAX_MB");
+    if (mb && atol(mb) > 0) {
+        g_heap.cfg.max_heap = (size_t)atol(mb) * 1024u * 1024u;
+        if (g_heap.cfg.initial_heap > g_heap.cfg.max_heap)
+            g_heap.cfg.initial_heap = g_heap.cfg.max_heap;
+    }
     g_heap.root_cap = 1024;
     g_heap.roots = (void **)gc_xmalloc(sizeof(void *) * (size_t)g_heap.root_cap);
     if (!gc_heap_grow(g_heap.cfg.initial_heap)) {
@@ -272,6 +300,7 @@ int gc_init(const GcConfig *cfg) {
     gc_policy_init();
     gc_api_boot_defaults();
     g_heap.initialized = 1;
+    if (getenv("RMOX_GC_STATS")) atexit(print_stats);
     return 0;
 }
 
@@ -293,4 +322,71 @@ void gc_shutdown(void) {
 
 int gc_is_active(void) {
     return g_heap.initialized;
+}
+
+static GcSegment *segment_of(const void *p) {
+    const uint8_t *u = (const uint8_t *)p;
+    for (GcSegment *s = g_heap.segments; s; s = s->next)
+        if (u >= s->base && u < s->base + s->capacity) return s;
+    return NULL;
+}
+
+void gc_heap_set_live(GcBlock *b, int live) {
+    GcSegment *s = segment_of(b);
+    if (!s) return;
+    size_t i = (size_t)((uint8_t *)b - s->base) / GC_ALIGN;
+    if (live) s->starts[i / 64] |= 1ull << (i % 64);
+    else s->starts[i / 64] &= ~(1ull << (i % 64));
+}
+
+//nearest live object starting at or before p, if p falls inside its payload
+GcBlock *gc_find_block_containing(const void *p) {
+    GcSegment *s = segment_of(p);
+    if (!s) return NULL;
+    size_t i = (size_t)((const uint8_t *)p - s->base) / GC_ALIGN;
+    size_t w = i / 64;
+    uint64_t bits = s->starts[w] & (~0ull >> (63 - i % 64));
+    while (!bits) {
+        if (w == 0) return NULL;
+        bits = s->starts[--w];
+    }
+    size_t at = w * 64 + (size_t)(63 - __builtin_clzll(bits));
+    GcBlock *b = (GcBlock *)(s->base + at * GC_ALIGN);
+    const uint8_t *u = (const uint8_t *)p;
+    return (u >= b->payload && u < b->payload + b->header.size) ? b : NULL;
+}
+
+//merge neighbouring free blocks; a free tail goes back to the bump pointer
+void gc_heap_rebuild_free(void) {
+    memset(bin_free, 0, sizeof(bin_free));
+    for (GcSegment *s = g_heap.segments; s; s = s->next) {
+        GcBlock *run = NULL;
+        for (size_t off = 0; off < s->used; ) {
+            GcBlock *b = (GcBlock *)(s->base + off);
+            size_t total = GC_ALIGN_UP(sizeof(GcBlock) + b->header.size);
+            size_t i = off / GC_ALIGN;
+            if (s->starts[i / 64] & (1ull << (i % 64))) {
+                if (run) { freelist_push(run); run = NULL; }
+            } else if (run) {
+                run->header.size += total;
+            } else {
+                run = b;
+            }
+            off += total;
+        }
+        if (run) s->used = (size_t)((uint8_t *)run - s->base);
+    }
+    //give empty segments back, so bigger requests can use the space
+    for (GcSegment **pp = &g_heap.segments; *pp; ) {
+        GcSegment *s = *pp;
+        if (s->used == 0 && g_heap.heap_capacity > s->capacity) {
+            *pp = s->next;
+            g_heap.heap_capacity -= s->capacity;
+            gc_xfree(s->starts);
+            gc_xfree(s->base);
+            gc_xfree(s);
+        } else {
+            pp = &s->next;
+        }
+    }
 }
