@@ -26,7 +26,7 @@ size_t gc_sweep_run(void) {
             b->next_all = NULL;
             b->header.flags = 0;
             b->header.type_id = GC_TYPE_RAW;
-            gc_heap_freelist_push(b);
+            gc_heap_set_live(b, 0);
             b = next;
             continue;
         }
@@ -34,6 +34,8 @@ size_t gc_sweep_run(void) {
         prev = b;
         b = next;
     }
+    gc_heap_rebuild_free();
+    g_heap.live_after_collect = g_heap.heap_used;
     g_heap.stats.freed_objects += freed;
     g_heap.stats.freed_bytes += freed_bytes;
     if (g_heap.stats.live_objects >= freed) g_heap.stats.live_objects -= freed;
