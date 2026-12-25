@@ -1,7 +1,10 @@
 //lower.c
-//Role: IR function to NcgInst sequence (native lowering).
-//Stack homes [rbp-8*(v+1)], SysV calls, generators, floats, bounds.
-//expose POSIX under -std=c11
+
+//
+// Role: IR function to NcgInst sequence (native lowering).
+// Stack homes [rbp-8*(v+1)], SysV calls, generators, floats, bounds.
+//
+// expose POSIX under -std=c11
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
 #endif
@@ -409,11 +412,6 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
         call.sym = "gc_enter_gc_func";
         call.label_id = -1;
         ncg_lower_push(out, call);
-        memset(&call, 0, sizeof(call));
-        call.op = NCG_OP_CALL_REL;
-        call.sym = "gc_push_frame";
-        call.label_id = -1;
-        ncg_lower_push(out, call);
         ncg_lower_push(out, ncg_inst_mov_rr(tr_arg(0), tr_sp()));
         ncg_lower_push(out, ncg_inst_mov_rr(tr_arg(1), tr_fp()));
         memset(&call, 0, sizeof(call));
@@ -710,6 +708,16 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     ncg_lower_push(out, call);
                 }
                 ncg_lower_push(out, ncg_inst_label(lab_ok));
+                int lab_div = ++out->max_label, lab_end = ++out->max_label;
+                //x / -1 is -x and x % -1 is 0; idiv would fault on INT64_MIN
+                ncg_lower_push(out, (NcgInst){ .op = NCG_OP_CMP_RI, .dst = tr_s1(), .imm = -1 });
+                ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JNE_REL, .label_id = lab_div });
+                if (in->op == IR_MOD)
+                    ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
+                else
+                    ncg_lower_push(out, (NcgInst){ .op = NCG_OP_NEG, .dst = tr_ret(), .size = 8 });
+                ncg_lower_push(out, ncg_inst_jmp(lab_end));
+                ncg_lower_push(out, ncg_inst_label(lab_div));
                 {
                     NcgInst d;
                     memset(&d, 0, sizeof(d));
@@ -718,6 +726,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     d.src = tr_s1();
                     ncg_lower_push(out, d);
                 }
+                ncg_lower_push(out, ncg_inst_label(lab_end));
                 emit_store_vreg(out, in->dst, tr_ret());
                 break;
             }
@@ -809,11 +818,6 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     NcgInst gl; memset(&gl, 0, sizeof(gl));
                     gl.op = NCG_OP_CALL_REL;
                     gl.sym = "gc_clear_stack_bounds";
-                    gl.label_id = -1;
-                    ncg_lower_push(out, gl);
-                    memset(&gl, 0, sizeof(gl));
-                    gl.op = NCG_OP_CALL_REL;
-                    gl.sym = "gc_pop_frame";
                     gl.label_id = -1;
                     ncg_lower_push(out, gl);
                     memset(&gl, 0, sizeof(gl));
@@ -1116,7 +1120,8 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                         ncg_lower_push(out, j);
                     }
                     if (in->op == IR_FCMPNE) {
-                        // ordered and not equal already fell through as false; NE true on unordered
+                        // fall-through means equal: false. NE is true on unordered
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_u));
                         ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 1));
