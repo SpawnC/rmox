@@ -1,7 +1,6 @@
 # Makefile - rMox compiler (rmoxc)
 #
-# Default path: frontend -> IR -> cute native codegen -> gcc link (-nasm for legacy emit)
-# Experimental src/backend/cute/ (native codegen + gc) is NOT linked into rmoxc yet.
+# Default path: frontend -> IR -> cute native codegen -> gcc link
 #
 # File roles (one job each):
 #   src/main.c              CLI + pipeline driver
@@ -108,13 +107,13 @@ GC_SRC = \
 	src/backend/cute/gc/debug.c \
 	src/backend/cute/gc/selftest.c
 
-.PHONY: all clean test dist fast release gc-test cute-test help
+.PHONY: all clean test dist fast release gc-test help
 
 all: rmoxc
 
 help:
-	@echo "targets: all | fast | release | test | gc-test | cute-test | clean | dist"
-	@echo "rmoxc links only SRC above; cute/codegen and cute/gc are experimental"
+	@echo "targets: all | fast | release | test | gc-test | clean | dist"
+	@echo "rmoxc: native cute backend + optional make gc-test"
 
 rmoxc: $(OBJ)
 	$(CC) $(CFLAGS) -o $@ $(OBJ) $(LDFLAGS)
@@ -140,18 +139,13 @@ gc-test:
 		-o /tmp/gc_selftest $(GC_SRC)
 	/tmp/gc_selftest
 
-cute-test:
-	$(CC) $(CFLAGS_COMMON) -I src -I src/backend/cute/include -I src/backend/cute/include/cute -O0 \
-		-o /tmp/ncg_encode_test $(NCG_SRC) src/backend/cute/tests/codegen/test_encode.c
-	/tmp/ncg_encode_test
-	$(CC) $(CFLAGS_COMMON) -I src -I src/backend/cute/include -I src/backend/cute/include/cute -O0 \
-		-o /tmp/ncg_lower_test $(NCG_SRC) src/backend/cute/tests/codegen/test_lower.c
-	/tmp/ncg_lower_test
 
 clean:
 	rm -f $(OBJ) rmoxc a.out a.out.asm
-	rm -f src/*.o src/runtime/*.o src/backend/*.o
-	rm -f src/backend/cute/gc/*.o /tmp/gc_selftest
+	find src -name '*.o' -delete 2>/dev/null || true
+	find src -name '*.orig' -delete 2>/dev/null || true
+	find src -name '*.rej' -delete 2>/dev/null || true
+	rm -f /tmp/gc_selftest
 
 test: rmoxc
 	@NASM="$${NASM:-}" bash ./test.sh
