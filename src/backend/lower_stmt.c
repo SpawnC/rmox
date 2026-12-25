@@ -16,6 +16,32 @@
 #include <limits.h>
 #include <ctype.h>
 
+static const Type *cur_ret_type;
+static int loop_brk_defer[MAX_IR_LOOPS], loop_cont_defer[MAX_IR_LOOPS];
+static const AstNode *user_prog;
+
+int is_user_func(const char *name) {
+    if (!name || !user_prog || user_prog->kind != AST_BLOCK) return 0;
+    for (int i = 0; i < user_prog->as.block.stmt_count; i++) {
+        const AstNode *d = user_prog->as.block.stmts[i];
+        if (d && d->kind == AST_FUNC_DECL && d->as.func.name &&
+            strcmp(d->as.func.name, name) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static void loop_push(int cont, int brk) {
+    if (loop_sp >= MAX_IR_LOOPS) {
+        fprintf(stderr, "rmoxc: error: loops nested too deeply (max %d)\n", MAX_IR_LOOPS);
+        exit(1);
+    }
+    loop_cont[loop_sp] = cont;
+    loop_brk[loop_sp] = brk;
+    loop_cont_defer[loop_sp] = loop_brk_defer[loop_sp] = defer_n;
+    loop_sp++;
+}
+
 void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
     if (!node) return;
 
@@ -96,8 +122,16 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         int cnt = lit->as.block.stmt_count < alen ? lit->as.block.stmt_count : alen;
                         for (int i = 0; i < cnt; i++) {
                             int v = lower_expr(c, m, f, lit->as.block.stmts[i]);
+                            v = coerce_value(f, v, elem_t, lit->as.block.stmts[i]->type);
                             func_emit(f, IR_COPY, base - i, v, -1, 0, NULL);
                         }
+                    }
+                } else if (node->as.var_decl.init && node->as.var_decl.init->kind == AST_IDENT) {
+                    int base = 0, alen = 0, sb = 0, sl = 0;
+                    if (array_find(node->as.var_decl.name, &base, &alen) &&
+                        array_find(node->as.var_decl.init->as.name, &sb, &sl)) {
+                        for (int i = 0; i < alen && i < sl; i++)
+                            func_emit(f, IR_COPY, base - i, sb - i, -1, 0, NULL);
                     }
                 }
                 break;
@@ -107,6 +141,9 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 AstNode *lit = node->as.var_decl.init;
                 int ti = type_layout_find(type_name);
                 static const char *defs[] = {"x","y","z","a","b","c","d","e"};
+                Type *st = node->as.var_decl.decl_type;
+                if (ti >= 0)
+                    ensure_struct_fields(f, node->as.var_decl.name, type_name);
                 for (int i = 0; i < lit->as.block.stmt_count; i++) {
                     char fname[32];
                     if (ti >= 0 && i < tl_nfields[ti] && tl_fields[ti][i])
@@ -119,11 +156,14 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                                         //nested struct literal: { {1,2}, {3,4} } -> a.x, a.y
                     if (elem && elem->kind == AST_STRUCT_LIT) {
                         static const char *sdefs[] = {"x","y","z","w","a","b","c","d"};
+                        Type *et = (st && st->fields && i < st->field_count) ? st->fields[i].type : NULL;
                         for (int j = 0; j < elem->as.block.stmt_count; j++) {
-                            char key[64];
+                            char key[128];
                             snprintf(key, sizeof key, "%s.%s", fname,
                                      j < 8 ? sdefs[j] : "f");
                             if (j >= 8) snprintf(key, sizeof key, "%s.f%d", fname, j);
+                            if (et && et->fields && j < et->field_count)
+                                snprintf(key, sizeof key, "%s.%s", fname, et->fields[j].name);
                             int fr = field_lookup(node->as.var_decl.name, key);
                             if (fr < 0) {
                                 fr = new_vreg(f);
@@ -140,6 +180,8 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         field_bind(node->as.var_decl.name, fname, fr);
                     }
                     int v = lower_expr(c, m, f, elem);
+                    if (st && st->fields && i < st->field_count)
+                        v = coerce_value(f, v, st->fields[i].type, elem->type);
                     func_emit(f, IR_COPY, fr, v, -1, 0, NULL);
                 }
 
@@ -227,6 +269,27 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                                 func_emit(f, IR_COMMENT, fr, -1, -1, fi, "__load_sret");
                         }
                     }
+                } else if (node->as.var_decl.init && node->as.var_decl.init->kind == AST_IDENT &&
+                           node->as.var_decl.init->type &&
+                           node->as.var_decl.init->type->kind == TYPE_STRUCT) {
+                    int ti = type_layout_find(type_name);
+                    const char *src = node->as.var_decl.init->as.name;
+                    ensure_struct_fields(f, src, type_name);
+                    for (int k = 0; k < tl_nfields[ti]; k++)
+                        func_emit(f, IR_COPY, field_lookup(node->as.var_decl.name, tl_fields[ti][k]),
+                                  field_lookup(src, tl_fields[ti][k]), -1, 0, NULL);
+                } else if (node->as.var_decl.init &&
+                           (node->as.var_decl.init->kind == AST_DEREF ||
+                            (node->as.var_decl.init->kind == AST_UNARY &&
+                             node->as.var_decl.init->as.binary.op == TOK_STAR))) {
+                    int ti = type_layout_find(type_name);
+                    AstNode *in = node->as.var_decl.init;
+                    AstNode *p = in->kind == AST_DEREF ? in->as.access.object : in->as.binary.right;
+                    int vals[MAX_TYPE_FIELDS];
+                    load_struct_fields(f, lower_expr(c, m, f, p), tl_nfields[ti], vals);
+                    for (int k = 0; k < tl_nfields[ti]; k++)
+                        func_emit(f, IR_COPY, field_lookup(node->as.var_decl.name, tl_fields[ti][k]),
+                                  vals[k], -1, 0, NULL);
                 } else if (node->as.var_decl.init) {
                     int ti = type_layout_find(type_name);
                     const char *first = (ti >= 0 && tl_nfields[ti] > 0) ? tl_fields[ti][0] : "x";
@@ -360,11 +423,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
         case AST_WHILE: {
             int start = new_label();
             int end = new_label();
-            if (loop_sp < MAX_IR_LOOPS) {
-                loop_cont[loop_sp] = start;
-                loop_brk[loop_sp] = end;
-                loop_sp++;
-            }
+            loop_push(start, end);
             func_emit(f, IR_LABEL, -1, -1, -1, start, NULL);
             int cond = lower_expr(c, m, f, node->as.while_stmt.cond);
             func_emit(f, IR_JZ, -1, cond, -1, end, NULL);
@@ -381,11 +440,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             int start = new_label();
             int cont = new_label();
             int end = new_label();
-            if (loop_sp < MAX_IR_LOOPS) {
-                loop_cont[loop_sp] = cont;
-                loop_brk[loop_sp] = end;
-                loop_sp++;
-            }
+            loop_push(cont, end);
             func_emit(f, IR_LABEL, -1, -1, -1, start, NULL);
             if (node->as.for_stmt.cond) {
                 int cond = lower_expr(c, m, f, node->as.for_stmt.cond);
@@ -431,11 +486,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             int start = new_label();
             int cont = new_label();
             int end = new_label();
-            if (loop_sp < MAX_IR_LOOPS) {
-                loop_cont[loop_sp] = cont;
-                loop_brk[loop_sp] = end;
-                loop_sp++;
-            }
+            loop_push(cont, end);
             func_emit(f, IR_LABEL, -1, -1, -1, start, NULL);
             int cmp = new_vreg(f);
             func_emit(f, IR_CMPLT, cmp, idx, limr, 0, NULL);
@@ -472,11 +523,10 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 body_labs[i] = new_label();
             int def_lab = node->as.switch_stmt.default_body ? new_label() : end;
 
-            if (loop_sp < MAX_IR_LOOPS) {
-                loop_cont[loop_sp] = end;
-                loop_brk[loop_sp] = end;
-                loop_sp++;
-            }
+            int outer_cont = loop_sp > 0 ? loop_cont[loop_sp - 1] : end;
+            int outer_mark = loop_sp > 0 ? loop_cont_defer[loop_sp - 1] : defer_n;
+            loop_push(outer_cont, end);
+            loop_cont_defer[loop_sp - 1] = outer_mark;
             for (int i = 0; i < ncase; i++) {
                 AstNode *cs = node->as.switch_stmt.cases[i];
                 if (!cs || !cs->as.case_stmt.value) continue;
@@ -506,13 +556,13 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
         case AST_BREAK:
             if (loop_sp > 0) {
                                 //defers for current block depth - run all active defers
-                lower_defers_from(c, m, f, 0);
+                lower_defers_from(c, m, f, loop_brk_defer[loop_sp - 1]);
                 func_emit(f, IR_JMP, -1, -1, -1, loop_brk[loop_sp - 1], NULL);
             }
             break;
         case AST_CONTINUE:
             if (loop_sp > 0) {
-                lower_defers_from(c, m, f, 0);
+                lower_defers_from(c, m, f, loop_cont_defer[loop_sp - 1]);
                 func_emit(f, IR_JMP, -1, -1, -1, loop_cont[loop_sp - 1], NULL);
             }
             break;
@@ -543,12 +593,40 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         int fr = lower_expr(c, m, f, re->as.block.stmts[fi]);
                         func_emit(f, IR_COMMENT, -1, fr, -1, fi, "__store_sret");
                     }
+                } else if (f && f->ret_nfields > 0 && re->type && re->type->kind == TYPE_STRUCT &&
+                           (re->kind == AST_DEREF ||
+                            (re->kind == AST_UNARY && re->as.binary.op == TOK_STAR))) {
+                    int vals[MAX_TYPE_FIELDS];
+                    AstNode *p = re->kind == AST_DEREF ? re->as.access.object : re->as.binary.right;
+                    load_struct_fields(f, lower_expr(c, m, f, p), f->ret_nfields, vals);
+                    v = vals[0];
+                    if (f->ret_nfields > 1) v2 = vals[1];
+                    for (int fi = 2; fi < f->ret_nfields; fi++)
+                        func_emit(f, IR_COMMENT, -1, vals[fi], -1, fi, "__store_sret");
+                } else if (f && f->ret_nfields > 1 && re->kind == AST_CALL) {
+                    //return other(): forward the second field too (3+ are already in sret)
+                    v = lower_expr(c, m, f, re);
+                    v2 = new_vreg(f);
+                    func_emit(f, IR_COMMENT, v2, -1, -1, 1, "__capture_rdx");
                 } else {
                     v = lower_expr(c, m, f, re);
+                    v = coerce_value(f, v, cur_ret_type, re->type);
+                }
+            }
+            if (defer_n > 0) {
+                //defers must not change an already computed return value
+                if (v >= 0) {
+                    int t = new_vreg(f);
+                    func_emit(f, IR_COPY, t, v, -1, 0, NULL);
+                    v = t;
+                }
+                if (v2 >= 0) {
+                    int t = new_vreg(f);
+                    func_emit(f, IR_COPY, t, v2, -1, 0, NULL);
+                    v2 = t;
                 }
             }
             lower_defers_from(c, m, f, 0);
-            defer_n = 0;
             if (f && f->ret_nfields > 1)
                 func_emit(f, IR_RET, -1, v, v2, f->ret_nfields, NULL);
             else if (v >= 0)
@@ -636,54 +714,52 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             loop_sp = 0;
             defer_n = 0;
 
+            cur_ret_type = node->as.func.return_type;
+
             int abi_n = 0;
-            for (int i = 0; i < node->as.func.param_count; i++) {
+            int np = node->as.func.param_count;
+            int *slot0 = xmalloc(sizeof(int) * (size_t)(np > 0 ? np : 1));
+            int *width = xmalloc(sizeof(int) * (size_t)(np > 0 ? np : 1));
+            for (int i = 0; i < np; i++) {
                 const char *pname = node->as.func.param_names[i];
                 Type *pt = node->as.func.param_types ? node->as.func.param_types[i] : NULL;
-                //
-                // array params: N consecutive vregs (pass-by-value elements),
-                // bound as a named array so a[i] uses IR_LOAD/STORE.
-                //
-                if (pt && pt->kind == TYPE_ARRAY && pt->array_size > 0 && pname) {
-                    int n = pt->array_size;
-                    if (n > 4096) n = 4096;
-                    int first = new_vreg(nf);
-                    for (int j = 1; j < n; j++)
-                        (void)new_vreg(nf);
-                    int base = first + n - 1;
-                    if (arr_count >= MAX_IR_ARRAYS) {
-                        fprintf(stderr, "rmoxc: error: too many arrays in function\n");
-                        exit(1);
-                    }
-                    arr_names[arr_count] = strndup_own(pname, strlen(pname));
-                    arr_base[arr_count] = base;
-                    arr_len[arr_count] = n;
-                    arr_count++;
-                    abi_n += n;
-                    continue;
-                }
-                if (pt && pt->kind == TYPE_STRUCT && pt->name) {
+                width[i] = 0;
+                if (pt && pt->kind == TYPE_ARRAY && pt->array_size > 0)
+                    width[i] = pt->array_size > 4096 ? 4096 : pt->array_size;
+                else if (pt && pt->kind == TYPE_STRUCT && pt->name) {
                     int ti = type_layout_find(pt->name);
-                    if (ti < 0 && pt->field_count > 0) {
-                        char *names[MAX_TYPE_FIELDS];
-                        int nflds = pt->field_count < MAX_TYPE_FIELDS ? pt->field_count : MAX_TYPE_FIELDS;
-                        for (int j = 0; j < nflds; j++)
-                            names[j] = (char *)(pt->fields[j].name ? pt->fields[j].name : "f");
-                        type_layout_add(pt->name, names, nflds);
-                        ti = type_layout_find(pt->name);
-                    }
-                    if (ti >= 0) {
-                        for (int j = 0; j < tl_nfields[ti]; j++) {
-                            int fr = new_vreg(nf);
-                            field_bind(pname, tl_fields[ti][j], fr);
-                            abi_n++;
-                        }
-                        continue;
-                    }
+                    if (ti >= 0) width[i] = tl_nfields[ti];
                 }
-                (void)local_get(nf, pname);
-                abi_n++;
+                if (width[i] > 0) {
+                    slot0[i] = new_vreg(nf);
+                    for (int j = 1; j < width[i]; j++)
+                        (void)new_vreg(nf);
+                    abi_n += width[i];
+                } else {
+                    slot0[i] = local_get(nf, pname);
+                    abi_n++;
+                }
             }
+            for (int i = 0; i < np; i++) {
+                const char *pname = node->as.func.param_names[i];
+                Type *pt = node->as.func.param_types[i];
+                if (width[i] <= 0) continue;
+                if (pt->kind == TYPE_ARRAY) {
+                    int base = 0, alen = 0;
+                    array_bind(nf, pname, width[i]);
+                    if (array_find(pname, &base, &alen))
+                        for (int j = 0; j < alen; j++)
+                            func_emit(nf, IR_COPY, base - j, slot0[i] + j, -1, 0, NULL);
+                } else {
+                    int ti = type_layout_find(pt->name);
+                    ensure_struct_fields(nf, pname, pt->name);
+                    for (int j = 0; j < width[i]; j++)
+                        func_emit(nf, IR_COPY, field_lookup(pname, tl_fields[ti][j]),
+                                  slot0[i] + j, -1, 0, NULL);
+                }
+            }
+            free(slot0);
+            free(width);
             nf->n_params = abi_n;
             lower_stmt(c, m, nf, node->as.func.body);
 
@@ -763,6 +839,7 @@ bool ir_lower(Compiler *c, AstNode *program, IrModule *out) {
     fields_clear();
     loop_sp = 0;
     if (!program) return false;
+    user_prog = program;
     lower_stmt(c, out, NULL, program);
 
 
