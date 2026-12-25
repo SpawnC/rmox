@@ -16,6 +16,7 @@ static int is_branch(NcgOpcode op) {
         case NCG_OP_JG_REL: case NCG_OP_JGE_REL:
         case NCG_OP_JB_REL: case NCG_OP_JBE_REL:
         case NCG_OP_JA_REL: case NCG_OP_JAE_REL:
+        case NCG_OP_JP_REL: case NCG_OP_JNP_REL:
         case NCG_OP_CALL_REL:
             return 1;
         default:
@@ -57,4 +58,4 @@ int ncg_dce_run(NcgInst *insts, int n) {
     }
     free(used);
     return w;
-}
+} 
