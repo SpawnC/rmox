@@ -49,7 +49,8 @@ void gc_typeinfo_scan(GcBlock *b, void (*visit)(void **slot, void *ud), void *ud
         return;
     }
     if (ti->n_offsets == 0) {
-        if (b->header.type_id == GC_TYPE_ARRAY || b->header.type_id == GC_TYPE_STRUCT) {
+        if (b->header.type_id == GC_TYPE_RAW || b->header.type_id == GC_TYPE_ARRAY ||
+            b->header.type_id == GC_TYPE_STRUCT) {
             size_t n = b->header.size / sizeof(void *);
             void **words = (void **)b->payload;
             for (size_t i = 0; i < n; i++) visit(&words[i], ud);
