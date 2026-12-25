@@ -6,7 +6,7 @@
 
 **rMox** is a statically typed systems language for Linux x86-64.
 
-The compiler is written in C11. Default pipeline: source → IR → NASM → `ld`. Optional `-native` path emits ELF objects without NASM.
+The compiler is written in C11. Pipeline: source → IR → native machine code → ELF → link with runtime.
 
 **Current release: 2.5**
 
@@ -16,17 +16,21 @@ The compiler is written in C11. Default pipeline: source → IR → NASM → `ld
 - `int`, `bool`, `char`, `string`, `float`, `void`
 - `ptr[T]`, `array T [N]`, `any` / `voidptr`, function pointers
 - Structs, enums, `defer`, generators (`yield`), `spawn` / `await`
-- Modules with `import` / `export`
+- Modules with `import` / `export` (headers planned as `.rmh` / `include`)
 - Package search: `deps/`, `RMOX_PATH`, `RMOX_DEPS`, `rmox.toml` paths
 - Stdlib: `print`, `print_int`, `print_float`, `len`, `min`, `max`, `clamp`, `sign`, `assert`, strings
+- Optional GC on `gc func` regions
+- Native codegen for **x86_64** and **aarch64** (`src/backend/cute/`)
 - `rmh` local project helper (`tools/rmh/`)
-- Experimental `-native` machine codegen (`backend/cute/`)
 
 ## Requirements
 
-- Linux x86-64
+- Linux x86-64 (host)
 - `gcc` or `clang` (C11)
-- GNU Make, NASM, `ld`
+- GNU Make
+- `ld` / `gcc` for linking
+
+NASM is **not** required. The old NASM backend was removed.
 
 ## Build
 
@@ -34,7 +38,7 @@ The compiler is written in C11. Default pipeline: source → IR → NASM → `ld
 git clone https://github.com/SpawnC/rmox.git
 cd rmox
 make
-# or: ./build.sh
+# or: bash build.sh
 ```
 
 Produces `./rmoxc`.
@@ -51,9 +55,11 @@ func main() -> int {
 ```bash
 ./rmoxc hello.rmx -run
 ./rmoxc hello.rmx -o hello
-./rmoxc hello.rmx -S -o hello.asm
-./rmoxc hello.rmx -native -o hello   # experimental, no NASM
+./rmoxc hello.rmx -c -o hello.o
+./rmoxc hello.rmx -target aarch64 -c -o hello.o
 ```
+
+`-native` is accepted for scripts but is the **default** (and only) backend.
 
 Every program needs `main` returning `int`.
 
@@ -66,7 +72,7 @@ var string s = "hi";
 var array int [3] a = {1, 2, 3};
 var ptr[int] p = &n;
 
-func int add(int a, int b) {
+func add(int a, int b) -> int {
     return a + b;
 }
 
@@ -77,6 +83,7 @@ Full syntax, types, control flow, modules, and stdlib:
 
 - **[Language guide](docs/LanguageGuide.md)**
 - **[Architecture](docs/architecture.md)**
+- **[Native backend](docs/NATIVE.md)**
 
 ## Packages
 
@@ -102,7 +109,7 @@ sh tools/rmh/rmh.sh run
 
 See [tools/rmh/README.md](tools/rmh/README.md).
 
-For `-native` outside the repo tree:
+If `rmoxc` cannot find the runtime outside the tree:
 
 ```bash
 export RMOX_RT=/path/to/rmox/src/backend/cute/runtime/rmox_rt.c
@@ -114,20 +121,22 @@ export RMOX_RT=/path/to/rmox/src/backend/cute/runtime/rmox_rt.c
 |------|---------|
 | `-o path` | output binary or object |
 | `-run` | compile, link, execute |
-| `-S` | emit NASM only |
-| `-c` | object only (native path) |
-| `-native` | ELF backend without NASM (see docs/NATIVE.md) |
+| `-c` | object only (no link) |
+| `-target x86_64` \| `aarch64` | ISA (default `x86_64`) |
+| `-native` | accepted, always on |
+| `-nasm` / `-S` | removed (error) |
 | `-v` / `--version` | version |
 | `-h` / `--help` | help |
 
 ## Project layout
 
 ```text
-src/                 compiler front-end and IR
-src/backend/         NASM emit + -native (cute/)
-src/runtime/         host runtime helpers
+src/                 front-end (lexer, parser, semantic, …)
+src/backend/         IR + native driver (`ncg_native.c`)
+src/backend/cute/    machine codegen, ELF, GC, runtime
+src/runtime/         host helpers
 examples/            sample programs
-docs/                LanguageGuide.md, architecture.md
+docs/                LanguageGuide, architecture, NATIVE
 tools/rmh/           package helper
 ```
 
@@ -135,14 +144,12 @@ tools/rmh/           package helper
 
 | Version | Notes |
 |---------|--------|
-| **2.5** | `NcgTarget` reg_name/phys_count; `targets/aarch64/` encode stubs |
-| **2.4** | x86 encoder under `targets/x86_64/`; `ncg_encode` |
+| **2.5** | aarch64 target files; linear-scan RA; `-target aarch64`; native is the only backend |
+| **2.4** | x86 encoder under `targets/x86_64/` |
 | **2.3** | native runtime parity + `docs/NATIVE.md` |
 | **2.2** | package paths + stdlib helpers |
 | **2.1** | `rmh` helper |
-| **2.0** | `-native`, GC, modules 2.0 |
-
-
+| **2.0** | native path, GC, modules 2.0 |
 
 ## Contributing
 
