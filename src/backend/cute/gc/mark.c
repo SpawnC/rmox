@@ -43,22 +43,6 @@ static GcBlock *ms_pop(MarkStack *ms) {
 
 static MarkStack *g_ms;
 
-//
-// Resolve a pointer that may point into the middle of an object.
-// Walk the live object list and match the payload range.
-//
-GcBlock *gc_find_block_containing(const void *p) {
-    if (!p || !gc_pointer_in_heap(p)) return NULL;
-    const uint8_t *u = (const uint8_t *)p;
-    for (GcBlock *b = g_heap.all_objects; b; b = b->next_all) {
-        const uint8_t *base = (const uint8_t *)b->payload;
-        const uint8_t *end = base + b->header.size;
-        if (u >= base && u < end)
-            return b;
-    }
-    return NULL;
-}
-
 static int looks_like_block(GcBlock *b) {
     if (!b) return 0;
     if (!gc_pointer_in_heap(b)) return 0;
@@ -78,9 +62,7 @@ static void mark_visit_slot(void **slot, void *ud) {
     //
     // Prefer exact payload start, then interior pointer lookup.
     //
-    GcBlock *b = gc_block_from_payload(p);
-    if (!looks_like_block(b) || (void *)b->payload != p)
-        b = gc_find_block_containing(p);
+    GcBlock *b = gc_find_block_containing(p);
     if (!b || !looks_like_block(b)) return;
     ms_push(g_ms, b);
 }
@@ -110,9 +92,18 @@ void gc_mark_object(GcBlock *b) {
 void *gc_stack_lo(void);
 void *gc_stack_hi(void);
 
+extern int gc_scan_whole_stack;
+extern void *__libc_stack_end; //glibc: top of the main thread stack
+
 static void mark_scan_stack_range(void) {
-    void *lo = gc_stack_lo();
-    void *hi = gc_stack_hi();
+    //
+    // Generated code keeps every local on the stack, and callers of the
+    // current gc function (gc or not) may hold pointers too, so scan from
+    // here up to the stack base. The per-function bounds only cover one frame.
+    //
+    volatile char here = 0;
+    void *lo = gc_scan_whole_stack ? (void *)&here : gc_stack_lo();
+    void *hi = gc_scan_whole_stack ? __libc_stack_end : gc_stack_hi();
     if (!lo || !hi) return;
     uintptr_t a = (uintptr_t)lo & ~(uintptr_t)(sizeof(void *) - 1);
     uintptr_t b = (uintptr_t)hi;
@@ -120,9 +111,7 @@ static void mark_scan_stack_range(void) {
         void *slot_val = *(void **)a;
         if (!slot_val) continue;
         if (!gc_pointer_in_heap(slot_val)) continue;
-        GcBlock *blk = gc_block_from_payload(slot_val);
-        if (!looks_like_block(blk) || (void *)blk->payload != slot_val)
-            blk = gc_find_block_containing(slot_val);
+        GcBlock *blk = gc_find_block_containing(slot_val);
         if (blk && looks_like_block(blk))
             ms_push(g_ms, blk);
     }
