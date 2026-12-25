@@ -1,12 +1,15 @@
 //policy.c
 #include "internal.h"
 
+int gc_scan_whole_stack = 0;
+
 void gc_policy_init(void) {
     g_heap.gc_func_depth = 0;
 }
 
 void gc_enter_gc_func(void) {
     if (!g_heap.initialized) gc_init(NULL);
+    gc_scan_whole_stack = 1; //compiled program: roots live anywhere on the stack
     g_heap.gc_func_depth++;
     gc_push_frame();
 }
