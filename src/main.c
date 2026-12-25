@@ -528,6 +528,21 @@ static char g_native_rt_path[1024];
 static const char *find_native_rt(const char *argv0) {
     const char *env = getenv("RMOX_RT");
     if (env && access(env, R_OK) == 0) return env;
+    {
+        //works when rmoxc is started through PATH or a symlink
+        char self[700];
+        ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+        if (n > 0) {
+            self[n] = 0;
+            char *slash = strrchr(self, '/');
+            if (slash) {
+                *slash = 0;
+                snprintf(g_native_rt_path, sizeof g_native_rt_path,
+                         "%s/src/backend/cute/runtime/rmox_rt.c", self);
+                if (access(g_native_rt_path, R_OK) == 0) return g_native_rt_path;
+            }
+        }
+    }
     static const char *rel[] = {
         "src/backend/cute/runtime/rmox_rt.c",
         "backend/cute/runtime/rmox_rt.c",
@@ -708,7 +723,7 @@ int main(int argc, char **argv) {
             }
         }
         snprintf(cmd, sizeof cmd,
-                 "gcc -no-pie -O0 -I src/backend/cute/gc -o %s %s %s %s",
+                 "gcc -no-pie -O0 -o '%s' '%s' '%s' '%s'",
                  output, obj_path, rt, gcpath);
         int st = system(cmd);
         if (st != 0) {
@@ -721,7 +736,7 @@ int main(int argc, char **argv) {
 
     if (do_run) {
         char runc[1100];
-        snprintf(runc, sizeof runc, "%s", output);
+        snprintf(runc, sizeof runc, "'%s%s'", strchr(output, '/') ? "" : "./", output);
         int rc = system(runc);
         compiler_free_ast(&c);
         free(source);
