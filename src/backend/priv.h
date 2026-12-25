@@ -1,11 +1,14 @@
 //backend/priv.h
 #ifndef RMOX_BACKEND_PRIV_H
 #define RMOX_BACKEND_PRIV_H
+
 #include "../compiler.h"
 #include "../ir.h"
+
 enum { MAX_IR_LOCALS = 128, MAX_IR_ARRAYS = 32, MAX_IR_FIELDS = 128,
        MAX_TYPE_LAYOUTS = 32, MAX_TYPE_FIELDS = 16, MAX_ENUM_CONSTS = 128,
        MAX_IR_LOOPS = 32, MAX_IR_DEFER = 32 };
+
 void mod_init(IrModule *m);
 int  mod_string(IrModule *m, const char *s);
 IrFunc *mod_add_func(IrModule *m, const char *name);
@@ -14,6 +17,7 @@ int  new_vreg(IrFunc *f);
 int  new_label(void);
 void rf_register(const char *name, int nf);
 int  rf_lookup(const char *name);
+
 void locals_clear(void);
 int  local_get(IrFunc *f, const char *name);
 void arrays_clear(void);
@@ -23,6 +27,10 @@ void fields_clear(void);
 void field_bind(const char *var, const char *field, int reg);
 int  var_field_count(const char *var);
 int  field_lookup(const char *var, const char *field);
+int  is_float_type(const Type *t);
+int  coerce_value(IrFunc *f, int v, const Type *to, const Type *from);
+int  is_user_func(const char *name);
+void load_struct_fields(IrFunc *f, int ptr, int n, int *out);
 void type_layout_add(const char *type_name, char **fields, int nfields);
 int  type_layout_find(const char *type_name);
 void ensure_struct_fields(IrFunc *f, const char *var, const char *type_name);
@@ -32,8 +40,10 @@ void lower_defers_from(Compiler *c, IrModule *m, IrFunc *f, int from);
 int  const_eval(AstNode *node, int64_t *out);
 int  lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node);
 void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node);
+
 void ir_optimize_module(IrModule *mod);
 bool ir_lower(Compiler *c, AstNode *program, IrModule *out);
+
 extern int next_label_id;
 extern char *rf_names[256];
 extern int   rf_nfields[256];
@@ -60,7 +70,9 @@ extern int loop_brk[MAX_IR_LOOPS];
 extern int loop_sp;
 extern AstNode *defer_nodes[MAX_IR_DEFER];
 extern int defer_n;
+
 void ptr_target_bind(int vreg, const char *name);
 const char *ptr_target_lookup(int vreg);
 void ptr_targets_clear(void);
+
 #endif
