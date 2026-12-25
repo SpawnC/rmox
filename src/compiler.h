@@ -2,6 +2,11 @@
 #ifndef RMOX_COMPILER_H
 #define RMOX_COMPILER_H
 
+// glibc: expose POSIX (fork/waitpid/…) under -std=c11 without -D on the command line
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -470,6 +475,7 @@ typedef struct Symbol {
     int scope_depth;
     bool is_exported;
     bool is_used;
+    char *ir_name; //set when the name was already used in this function
     struct Symbol *next;
 } Symbol;
 
