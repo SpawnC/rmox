@@ -264,6 +264,43 @@ static Symbol *symtab_insert(Compiler *c, SymbolTable *st, const char *name,
 
 static Type *analyze_expr(Compiler *c, AstNode *node);
 
+static char **fn_names;
+static int fn_names_n, fn_names_cap, loop_depth, switch_depth;
+
+//returns a fresh name if `name` was already declared in the current function
+static char *unique_local(const char *name) {
+    int seen = 0;
+    for (int i = 0; i < fn_names_n; i++)
+        if (strcmp(fn_names[i], name) == 0) { seen = 1; break; }
+    if (fn_names_n == fn_names_cap) {
+        fn_names_cap = fn_names_cap ? fn_names_cap * 2 : 64;
+        fn_names = xrealloc(fn_names, sizeof(char *) * (size_t)fn_names_cap);
+    }
+    fn_names[fn_names_n++] = strndup_own(name, strlen(name));
+    if (!seen) return NULL;
+    char buf[256];
+    snprintf(buf, sizeof buf, "%s$%d", name, fn_names_n);
+    return strndup_own(buf, strlen(buf));
+}
+
+//a bare type name is parsed as a struct: fill in fields (or turn it into an enum)
+static void resolve_type(Compiler *c, Type *t) {
+    while (t && (t->kind == TYPE_PTR || t->kind == TYPE_ARRAY)) t = t->base;
+    if (!t || t->kind != TYPE_STRUCT || !t->name || t->fields) return;
+    Symbol *st = symtab_lookup(&c->symbols, t->name);
+    if (!st || !st->type) return;
+    if (st->type->kind == TYPE_ENUM) t->kind = TYPE_ENUM;
+    else if (st->type->kind == TYPE_STRUCT) {
+        t->fields = st->type->fields;
+        t->field_count = st->type->field_count;
+    }
+}
+
+static int is_scalar_num(const Type *t) {
+    return t && (t->kind == TYPE_INT || t->kind == TYPE_CHAR || t->kind == TYPE_BOOL ||
+                 t->kind == TYPE_ENUM || t->kind == TYPE_FLOAT || t->kind == TYPE_DOUBLE);
+}
+
 static int body_has_return(AstNode *n) {
     if (!n) return 0;
     if (n->kind == AST_RETURN) return 1;
@@ -366,6 +403,7 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                 return node->type;
             }
             sym->is_used = true;
+            if (sym->ir_name) node->as.name = sym->ir_name;
 
             if (sym->kind == SYM_CONST && sym->node && sym->node->kind == AST_INT_LIT) {
                 node->kind = AST_INT_LIT;
@@ -482,6 +520,16 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                             "function '%s' expects %d argument(s), got %d",
                             node->as.call.callee->as.name, expect, got);
                     }
+                    for (int i = 0; i < got && i < expect; i++) {
+                        Type *pt = sym->node->as.func.param_types[i];
+                        Type *at = node->as.call.args[i] ? node->as.call.args[i]->type : NULL;
+                        if (!pt || !at || at->kind == TYPE_ERROR || type_equal(pt, at) ||
+                            type_assignable(pt, at) || (is_scalar_num(pt) && is_scalar_num(at)) ||
+                            (pt->kind == TYPE_STRUCT && at->kind == TYPE_STRUCT))
+                            continue;
+                        diag_error(c, node, "r3", "argument %d type mismatch: expected '%s', got '%s'",
+                                   i + 1, type_name(pt), type_name(at));
+                    }
                 }
             }
 
@@ -489,8 +537,17 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             if (node->as.call.callee->kind == AST_IDENT) {
                 const char *name = node->as.call.callee->as.name;
 
-                if (strcmp(name, "gc_alloc") == 0 || strcmp(name, "gc_strdup") == 0) {
+                if (strcmp(name, "gc_strdup") == 0) {
+                    node->type = type_new(TYPE_STRING);
+                    return node->type;
+                }
+                if (strcmp(name, "gc_alloc") == 0) {
                     node->type = type_new(TYPE_PTR);
+                    node->type->base = type_new(TYPE_VOID); //converts to any pointer type
+                    return node->type;
+                }
+                if (strcmp(name, "gc_used") == 0) {
+                    node->type = type_new(TYPE_INT);
                     return node->type;
                 }
                 if (strcmp(name, "gc_collect") == 0) {
@@ -511,8 +568,10 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                     }
                     if (strcmp(name, "raw_free") == 0)
                         node->type = type_new(TYPE_VOID);
-                    else
+                    else {
                         node->type = type_new(TYPE_PTR);
+                        node->type->base = type_new(TYPE_VOID);
+                    }
                     return node->type;
                 }
                 if (strcmp(name, "print") == 0 || strcmp(name, "print_int") == 0 ||
@@ -709,6 +768,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                     ty = st->type;
             }
             node->as.var_decl.decl_type = ty;
+            resolve_type(c, ty);
 
             if (ty && ty->kind == TYPE_AUTO && node->as.var_decl.init) {
                 ty = analyze_expr(c, node->as.var_decl.init);
@@ -742,9 +802,14 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                 }
             }
             if (!ty) ty = type_new(TYPE_INT);
-            symtab_insert(c, &c->symbols, node->as.var_decl.name,
+            Symbol *ns = symtab_insert(c, &c->symbols, node->as.var_decl.name,
                           node->as.var_decl.is_const ? SYM_CONST : SYM_VAR,
                           ty, node);
+            char *uq = unique_local(node->as.var_decl.name);
+            if (uq && ns) {
+                ns->ir_name = uq;
+                node->as.var_decl.name = uq;
+            }
             break;
         }
 
@@ -763,7 +828,12 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                 ft = existing->type ? existing->type : ft;
 
             symtab_push(&c->symbols);
+            fn_names_n = 0;
+            loop_depth = switch_depth = 0;
+            resolve_type(c, ft->return_type);
             for (int i = 0; i < node->as.func.param_count; i++) {
+                resolve_type(c, node->as.func.param_types[i]);
+                (void)unique_local(node->as.func.param_names[i]);
                 symtab_insert(c, &c->symbols,
                               node->as.func.param_names[i],
                               SYM_VAR,
@@ -811,6 +881,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                     if (s->scope_depth != c->symbols.depth) continue;
                     if (s->kind != SYM_VAR && s->kind != SYM_CONST) continue;
                     if (s->is_used || !s->name || s->name[0] == '_') continue;
+                    if (s->node && s->node->line == 0) continue;
                     fprintf(stderr, "%s:%d:%d: warning (r7): unused variable '%s'\n",
                             c->filename ? c->filename : "<source>",
                             s->node ? s->node->line : 0,
@@ -829,7 +900,9 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
 
         case AST_WHILE:
             analyze_expr(c, node->as.while_stmt.cond);
+            loop_depth++;
             analyze_stmt(c, node->as.while_stmt.body);
+            loop_depth--;
             break;
 
         case AST_FOR:
@@ -837,7 +910,9 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             analyze_stmt(c, node->as.for_stmt.init);
             if (node->as.for_stmt.cond) analyze_expr(c, node->as.for_stmt.cond);
             if (node->as.for_stmt.step) analyze_expr(c, node->as.for_stmt.step);
+            loop_depth++;
             analyze_stmt(c, node->as.for_stmt.body);
+            loop_depth--;
             symtab_pop(&c->symbols);
             break;
 
@@ -857,14 +932,32 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             if (node->as.for_in.var_name) {
                 Type *ty = node->as.for_in.var_type ? node->as.for_in.var_type : elem;
                 node->as.for_in.var_type = ty;
-                symtab_insert(c, &c->symbols, node->as.for_in.var_name, SYM_VAR, ty, node);
+                Symbol *ns = symtab_insert(c, &c->symbols, node->as.for_in.var_name, SYM_VAR, ty, node);
+                char *uq = unique_local(node->as.for_in.var_name);
+                if (uq && ns) {
+                    ns->ir_name = uq;
+                    node->as.for_in.var_name = uq;
+                }
             }
+            loop_depth++;
             analyze_stmt(c, node->as.for_in.body);
+            loop_depth--;
             symtab_pop(&c->symbols);
             break;
         }
 
+        case AST_BREAK:
+            if (!loop_depth && !switch_depth)
+                diag_error(c, node, "r3", "'break' outside of a loop or switch");
+            break;
+
+        case AST_CONTINUE:
+            if (!loop_depth)
+                diag_error(c, node, "r3", "'continue' outside of a loop");
+            break;
+
         case AST_SWITCH:
+            switch_depth++;
             if (node->as.switch_stmt.cond)
                 analyze_expr(c, node->as.switch_stmt.cond);
             for (int i = 0; i < node->as.switch_stmt.case_count; i++) {
@@ -877,6 +970,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             }
             if (node->as.switch_stmt.default_body)
                 analyze_stmt(c, node->as.switch_stmt.default_body);
+            switch_depth--;
             break;
 
         case AST_STRUCT_DECL:
@@ -892,6 +986,9 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                         t->fields[i].name = src->name;
                         t->fields[i].type = src->type ? src->type : type_new(TYPE_INT);
                         t->fields[i].offset = offset;
+                        resolve_type(c, t->fields[i].type);
+                        if (t->fields[i].type->kind == TYPE_ARRAY)
+                            diag_error(c, node, "r3", "array fields in structs are not supported yet");
 
                         offset += 8;
                         src->offset = t->fields[i].offset;
@@ -1069,6 +1166,8 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     symtab_insert(c, &c->symbols, "raw_alloc",   SYM_FUNC, fn_ptr, NULL);
     symtab_insert(c, &c->symbols, "gc_alloc",    SYM_FUNC, fn_ptr, NULL);
     symtab_insert(c, &c->symbols, "gc_collect",  SYM_FUNC, fn_print, NULL);
+    symtab_insert(c, &c->symbols, "gc_strdup",   SYM_FUNC, fn_ptr, NULL);
+    symtab_insert(c, &c->symbols, "gc_used",     SYM_FUNC, fn_print, NULL);
     symtab_insert(c, &c->symbols, "raw_free",    SYM_FUNC, fn_end, NULL);
     symtab_insert(c, &c->symbols, "raw_realloc", SYM_FUNC, fn_ptr, NULL);
     symtab_insert(c, &c->symbols, "add",         SYM_FUNC, fn_ptr, NULL);
@@ -1096,12 +1195,21 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     top_level = program;
     analyze_stmt(c, program);
 
+    for (int i = 0; program && program->kind == AST_BLOCK && i < program->as.block.stmt_count; i++) {
+        AstNode *d = program->as.block.stmts[i];
+        if (!d || (d->kind != AST_VAR_DECL && d->kind != AST_CONST_DECL)) continue;
+        AstNode *in = d->as.var_decl.init;
+        if (d->as.var_decl.is_const && in && in->kind == AST_INT_LIT) continue;
+        diag_error(c, d, "r3", "global variables are not supported yet (only 'const int' literals)");
+    }
+
 
     for (int b = 0; b < SYMBOL_TABLE_SIZE; b++) {
         for (Symbol *s = c->symbols.buckets[b]; s; s = s->next) {
             if (!s->name) continue;
             if (s->kind != SYM_VAR && s->kind != SYM_CONST) continue;
             if (s->is_used) continue;
+            if (s->node && s->node->line == 0) continue;
             if (s->name[0] == '_') continue;
             int line = s->node ? s->node->line : 0;
             int col  = s->node ? s->node->col  : 0;
@@ -1111,4 +1219,4 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     }
 
     return c->error_count == 0;
-}
+} 
