@@ -34,6 +34,7 @@ typedef struct GcSegment {
     uint8_t *base;
     size_t capacity;
     size_t used;
+    uint64_t *starts; //one bit per 16 bytes: a live object begins here
     struct GcSegment *next;
 } GcSegment;
 
@@ -71,6 +72,7 @@ typedef struct GcHeap {
     size_t heap_used;
     size_t heap_capacity;
     size_t bytes_since_collect;
+    size_t live_after_collect;
 } GcHeap;
 
 extern GcHeap g_heap;
@@ -84,6 +86,8 @@ uint64_t gc_now_ns(void);
 int  gc_heap_grow(size_t need);
 GcBlock *gc_heap_alloc_block(size_t payload);
 void gc_heap_link_object(GcBlock *b);
+void gc_heap_set_live(GcBlock *b, int live);
+void gc_heap_rebuild_free(void);
 void gc_heap_unlink_and_free(GcBlock *b);
 GcBlock *gc_block_from_payload(void *payload);
 GcBlock *gc_find_block_containing(const void *p);
