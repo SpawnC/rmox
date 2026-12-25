@@ -3,13 +3,11 @@
 
 static int should_collect(void) {
     if (!g_heap.initialized || g_heap.collecting) return 0;
-    size_t cap = g_heap.heap_capacity ? g_heap.heap_capacity : 1;
-    double ratio = (double)g_heap.heap_used / (double)cap;
-    double trigger = g_heap.cfg.trigger_ratio > 0.05 ? g_heap.cfg.trigger_ratio : 0.75;
-    if (ratio >= trigger) return 1;
-    if (g_heap.bytes_since_collect > (cap / 2)) return 1;
-    if (g_heap.cfg.max_heap && g_heap.heap_used + 4096 >= g_heap.cfg.max_heap) return 1;
-    return 0;
+    //collect after allocating as much as survived last time (at least half
+    //the initial heap), so a large live set is not rescanned on every alloc
+    size_t budget = g_heap.cfg.initial_heap / 2;
+    if (g_heap.live_after_collect > budget) budget = g_heap.live_after_collect;
+    return g_heap.bytes_since_collect > budget;
 }
 
 void gc_collect(void) {
