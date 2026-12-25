@@ -24,7 +24,6 @@ NASM is **not** required (native backend only).
 | `src/runtime/` | Host-side helpers |
 | `examples/` | Regression samples |
 | `docs/` | Language guide, architecture, native |
-| `lib/` | Shared `.rmh` headers |
 | `tools/rmh/` | Local package helper |
 
 ## Workflow
