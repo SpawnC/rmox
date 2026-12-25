@@ -1,78 +1,202 @@
-# Native backend
+# rMox Language Guide
 
-rMox **2.5** compiles IR to machine code and ELF64. This is the **only** backend (the old NASM path was removed).
+rMox is a small systems language: explicit types, no C-style null, native codegen only.
 
-Lowering, register allocation, and encode live under `src/backend/cute/`.
+Compile with `./rmoxc file.rmx -o prog` or `./rmoxc file.rmx -run`.
 
-## Use
+## Hello
 
-```bash
-./rmoxc file.rmx -o prog
-./prog
-
-./rmoxc file.rmx -run
-./rmoxc file.rmx -c -o file.o
+```rmox
+func main() -> int {
+    print("Hello, World!\n");
+    return 0;
+}
 ```
 
-`-native` is optional and always on. `-nasm` and `-S` are rejected.
+Every program needs `main` returning `int`.
 
-### Target ISA
+## Types
 
-Default is **x86_64**.
-
-```bash
-./rmoxc file.rmx -target x86_64 -o prog
-./rmoxc file.rmx -target aarch64 -c -o file.o
+```rmox
+var int n = 42;
+var bool ok = true;
+var char c = 'A';
+var float f = 3.14;
+var string s = "hi";
+var array int [3] a = {1, 2, 3};
+var ptr[int] p = &n;
 ```
 
-| flag | effect |
+| Type | Notes |
 |------|--------|
-| `-target x86_64` | SysV x86-64 encode, `e_machine = 62` |
-| `-target aarch64` | AArch64 encode, `e_machine = 183` (alias `arm64`) |
+| `int` | 64-bit signed |
+| `bool` | `true` / `false` |
+| `char` | byte character |
+| `float` | floating point |
+| `string` | string literal / runtime string |
+| `void` | no value |
+| `array T [N]` | fixed length |
+| `ptr[T]` | pointer to `T` |
+| `any` / `voidptr` | untyped pointer |
 
-On an x86 host, aarch64 objects need a cross linker/toolchain to run.
+There is no `NULL` / `null`. Use `zero` for a null-like pointer value. Writing `NULL` is a moral error.
 
-## Runtime
+## Variables and constants
 
-Binaries link against `src/backend/cute/runtime/rmox_rt.c` and `gc_bundle.c` (print, math, strings, spawn helpers, GC).
-
-```bash
-# if rmoxc cannot find the runtime automatically:
-RMOX_RT=/path/to/rmox/src/backend/cute/runtime/rmox_rt.c ./rmoxc file.rmx -o prog
+```rmox
+var int x = 1;
+const int MAX = 100;
 ```
 
-## Register allocation
+Globals other than `const int` literals are not supported yet.
 
-Linear-scan allocator: `src/backend/cute/codegen/machine/regalloc.c`.
+Shadowing in the same function gets a unique IR name; prefer clear names.
 
-- Every virtual register has a stack home so arrays stay contiguous.
-- Phys regs are assigned only when `RMOX_RA=1` (default remains stack homes for stability).
-- Pool is caller-saved / target-specific so values survive calls when RA is on.
+## Functions
 
-```bash
-RMOX_RA=1 ./rmoxc file.rmx -o prog
+```rmox
+func add(int a, int b) -> int {
+    return a + b;
+}
+
+func main() -> int {
+    print_int(add(2, 3));
+    print("\n");
+    return 0;
+}
 ```
 
-## GC
+Parameters and return type are explicit. `-> void` or omit body side-effects only when the return type is void-style as defined by the compiler.
 
-Optional: mark `gc func` so the function participates in the collector. Manual `raw_alloc` / free inside a `gc func` is an error. Stack is scanned conservatively when GC is active.
+## Control flow
 
-## Limits
+```rmox
+if (x > 0) {
+    print("pos\n");
+} else {
+    print("non-pos\n");
+}
 
-- Inline asm is a **restricted x86_64 subset**, not full assembler text; not available on aarch64
-- aarch64 host run needs cross tools on x86 CI
-- RA default is conservative (stack homes)
+while (x > 0) {
+    x = x - 1;
+}
 
-## Inline asm
-
-Restricted Intel-style subset lowered to `NcgInst` (GPR, simple memory, ALU, `syscall`, jumps/labels). One instruction per line; `;` starts a comment.
-
-## Tests
-
-```bash
-bash scripts/run_native_tests.sh
-# or:
-for f in examples/e_*.rmx examples/native/n_*.rmx; do
-  ./rmoxc "$f" -o /tmp/ex && /tmp/ex
-done
+for (var int i = 0; i < 10; i = i + 1) {
+    print_int(i);
+}
 ```
+
+`break` and `continue` only inside loops (or `break` in `switch`).
+
+```rmox
+switch (x) {
+    case 1: { print("one\n"); }
+    case 2: { print("two\n"); }
+    default: { print("other\n"); }
+}
+```
+
+## Pointers and arrays
+
+```rmox
+var int n = 10;
+var ptr[int] p = &n;
+print_int(p^);   // or dereference form supported by the dialect
+
+var array int [4] a = {1, 2, 3, 4};
+print_int(a[0]);
+a[1] = 9;
+```
+
+Index checks may trap at runtime on out-of-range access.
+
+## Structs and enums
+
+```rmox
+struct Point {
+    int x;
+    int y;
+}
+
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+func main() -> int {
+    var Point pt;
+    pt.x = 1;
+    pt.y = 2;
+    return 0;
+}
+```
+
+Array fields inside structs are not supported yet.
+
+## Print
+
+```rmox
+print("text\n");
+print_int(42);
+print_float(3.14);
+
+// format-style helper (keeps print_int working too)
+var int x = 50;
+print("%int", x);
+```
+
+## Modules
+
+```rmox
+import "util";
+```
+
+Package search uses the importer directory, `RMOX_PATH`, `lib/`, `deps/`, `RMOX_DEPS`, and `rmox.toml` paths.
+
+Header-style `.rmh` / `include` is planned; today `import` pulls exported declarations from another `.rmx` unit.
+
+## Memory and GC
+
+Default: you manage memory (`raw_alloc`, `raw_free`, stack locals).
+
+Optional GC on a function:
+
+```rmox
+gc func work() -> int {
+    var ptr[int] p = gc_alloc(8);
+    // ...
+    return 0;
+}
+```
+
+Inside a `gc func`, do not mix manual free of GC objects. `gc_collect()` and `gc_used()` are available when GC is linked.
+
+## Concurrency helpers
+
+```rmox
+// spawn / await style (runtime fork-based helpers)
+```
+
+See examples under `examples/` for current patterns. Semantics follow the runtime in `src/backend/cute/runtime/rmox_rt.c`.
+
+## Inline assembly
+
+Only under the x86_64 native path, restricted dialect (not full assembler). One instruction per line; `;` starts a comment. Not available for `-target aarch64`.
+
+## Compiler flags
+
+| Flag | Meaning |
+|------|---------|
+| `-o path` | output binary or `.o` |
+| `-run` | compile, link, run |
+| `-c` | object only |
+| `-target x86_64` \| `aarch64` | ISA (default x86_64) |
+| `-native` | no-op, native is default |
+| `-nasm` / `-S` | removed |
+
+## Further reading
+
+- [Architecture](architecture.md) — pipeline and `cute/` layout
+- [Native backend](NATIVE.md) — RA, targets, runtime, GC notes
+- [README](../README.md) — build and packages
