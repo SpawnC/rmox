@@ -75,10 +75,8 @@ void gc_unregister_root(void **slot);
 void gc_push_frame(void);
 void gc_pop_frame(void);
 void gc_frame_root(void **slot);
-//
-// Conservative stack scan for the current gc function frame.
-// lo inclusive, hi exclusive (or either order). Cleared by gc_clear_stack_bounds.
-//
+//conservative stack scan for the current gc function frame.
+//lo inclusive, hi exclusive (or either order). Cleared by gc_clear_stack_bounds.
 void gc_set_stack_bounds(void *lo, void *hi);
 void gc_clear_stack_bounds(void);
 
@@ -89,6 +87,7 @@ void gc_collect(void);
 void gc_collect_if_needed(void);
 void gc_get_stats(GcStats *out);
 void gc_reset_stats(void);
+void gc_print_stats(void);
 
 void gc_enter_gc_func(void);
 void gc_leave_gc_func(void);
