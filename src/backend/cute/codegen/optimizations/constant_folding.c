@@ -1,7 +1,5 @@
 //constant_folding.c
-//
-// Fold MOV_RI chains and strength-reduce simple ALU on constants.
-//
+//fold MOV_RI chains and strength-reduce simple ALU on constants.
 #include "../../include/cute/machine.h"
 #include <string.h>
 #include <stdint.h>
@@ -97,21 +95,128 @@ int ncg_constfold_run(NcgInst *insts, int n) {
                 insts[w++] = in;
                 break;
             }
-            case NCG_OP_ADD_RR:
-            case NCG_OP_SUB_RR:
-            case NCG_OP_IMUL_RR:
-            case NCG_OP_AND_RR:
-            case NCG_OP_OR_RR:
-            case NCG_OP_XOR_RR:
-            case NCG_OP_NEG:
-            case NCG_OP_NOT:
-            case NCG_OP_SHL_RI:
-            case NCG_OP_SAR_RI:
-                kill(tab, CF_TRACK, in.dst);
+            case NCG_OP_ADD_RR: {
+                CfEntry *d = find(tab, CF_TRACK, in.dst);
+                CfEntry *s = find(tab, CF_TRACK, in.src);
+                if (d && s) {
+                    d->val += s->val;
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = d->val;
+                    in.src = 0;
+                } else kill(tab, CF_TRACK, in.dst);
                 insts[w++] = in;
                 break;
+            }
+            case NCG_OP_SUB_RR: {
+                CfEntry *d = find(tab, CF_TRACK, in.dst);
+                CfEntry *s = find(tab, CF_TRACK, in.src);
+                if (d && s) {
+                    d->val -= s->val;
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = d->val;
+                    in.src = 0;
+                } else kill(tab, CF_TRACK, in.dst);
+                insts[w++] = in;
+                break;
+            }
+            case NCG_OP_IMUL_RR: {
+                CfEntry *d = find(tab, CF_TRACK, in.dst);
+                CfEntry *s = find(tab, CF_TRACK, in.src);
+                if (d && s) {
+                    d->val *= s->val;
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = d->val;
+                    in.src = 0;
+                } else kill(tab, CF_TRACK, in.dst);
+                insts[w++] = in;
+                break;
+            }
+            case NCG_OP_AND_RR: {
+                CfEntry *d = find(tab, CF_TRACK, in.dst);
+                CfEntry *s = find(tab, CF_TRACK, in.src);
+                if (d && s) {
+                    d->val &= s->val;
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = d->val;
+                    in.src = 0;
+                } else kill(tab, CF_TRACK, in.dst);
+                insts[w++] = in;
+                break;
+            }
+            case NCG_OP_OR_RR: {
+                CfEntry *d = find(tab, CF_TRACK, in.dst);
+                CfEntry *s = find(tab, CF_TRACK, in.src);
+                if (d && s) {
+                    d->val |= s->val;
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = d->val;
+                    in.src = 0;
+                } else kill(tab, CF_TRACK, in.dst);
+                insts[w++] = in;
+                break;
+            }
+            case NCG_OP_XOR_RR: {
+                if (in.dst == in.src) {
+                    //xor r,r -> 0
+                    set(tab, CF_TRACK, in.dst, 0);
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = 0;
+                    in.src = 0;
+                } else {
+                    CfEntry *d = find(tab, CF_TRACK, in.dst);
+                    CfEntry *s = find(tab, CF_TRACK, in.src);
+                    if (d && s) {
+                        d->val ^= s->val;
+                        in.op = NCG_OP_MOV_RI;
+                        in.imm = d->val;
+                        in.src = 0;
+                    } else kill(tab, CF_TRACK, in.dst);
+                }
+                insts[w++] = in;
+                break;
+            }
+            case NCG_OP_NEG: {
+                CfEntry *d = find(tab, CF_TRACK, in.dst);
+                if (d) {
+                    d->val = -d->val;
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = d->val;
+                } else kill(tab, CF_TRACK, in.dst);
+                insts[w++] = in;
+                break;
+            }
+            case NCG_OP_NOT: {
+                CfEntry *d = find(tab, CF_TRACK, in.dst);
+                if (d) {
+                    d->val = ~d->val;
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = d->val;
+                } else kill(tab, CF_TRACK, in.dst);
+                insts[w++] = in;
+                break;
+            }
+            case NCG_OP_SHL_RI: {
+                CfEntry *d = find(tab, CF_TRACK, in.dst);
+                if (d && in.imm >= 0 && in.imm < 64) {
+                    d->val <<= (int)in.imm;
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = d->val;
+                } else kill(tab, CF_TRACK, in.dst);
+                insts[w++] = in;
+                break;
+            }
+            case NCG_OP_SAR_RI: {
+                CfEntry *d = find(tab, CF_TRACK, in.dst);
+                if (d && in.imm >= 0 && in.imm < 64) {
+                    d->val >>= (int)in.imm;
+                    in.op = NCG_OP_MOV_RI;
+                    in.imm = d->val;
+                } else kill(tab, CF_TRACK, in.dst);
+                insts[w++] = in;
+                break;
+            }
             default:
-                // memory / unknown: drop tracking for safety
+                //memory / unknown: drop tracking for safety
                 if (in.op == NCG_OP_MOV_RM || in.op == NCG_OP_MOV_MR ||
                     in.op == NCG_OP_LEA || in.op == NCG_OP_IDIV)
                     kill_all(tab, CF_TRACK);
