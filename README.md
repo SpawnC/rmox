@@ -59,8 +59,6 @@ func main() -> int {
 ./rmoxc hello.rmx -target aarch64 -c -o hello.o
 ```
 
-`-native` is accepted for scripts but is the **default** (and only) backend.
-
 Every program needs `main` returning `int`.
 
 ## Language snapshot
@@ -123,8 +121,6 @@ export RMOX_RT=/path/to/rmox/src/backend/cute/runtime/rmox_rt.c
 | `-run` | compile, link, execute |
 | `-c` | object only (no link) |
 | `-target x86_64` \| `aarch64` | ISA (default `x86_64`) |
-| `-native` | accepted, always on |
-| `-nasm` / `-S` | removed (error) |
 | `-v` / `--version` | version |
 | `-h` / `--help` | help |
 
