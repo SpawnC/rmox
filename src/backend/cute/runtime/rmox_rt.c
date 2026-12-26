@@ -1,9 +1,7 @@
 //rmox_rt.c
 
-//role: C runtime linked into -native binaries.
+//role: C runtime linked into compiled programs.
 //print, traps, str_concat, async stubs, generator-adjacent helpers.
-//runtime for the experimental -native backend.
-//the NASM path embeds these helpers in the generated assembly.
 //native objects are pure code+rodata, so we link this C file
 //instead and keep the same symbol names the IR expects.
 
@@ -130,7 +128,7 @@ static int64_t __rmox_task_pids[RMOX_TASK_MAX];
 static int __rmox_task_n;
 
 int64_t __rmox_fork(void) {
-    //real process fork so spawn/await can match the NASM backend shape.
+    //process fork for spawn/await.
     //returns 0 in the child, pid in the parent, -1 on failure.
     pid_t pid = fork();
     return (int64_t)pid;
@@ -227,7 +225,7 @@ void assert(long cond) {
 }
 
 
-//native parity helpers (names match IR / NASM runtime)
+//runtime helpers referenced from IR
 
 //float args from IR arrive in the integer register (bits of f32),
 //not necessarily in xmm0, so accept uint32 payload.
