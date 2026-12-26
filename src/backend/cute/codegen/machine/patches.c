@@ -1,5 +1,5 @@
 //patches.c
-// expose POSIX under -std=c11
+//expose POSIX under -std=c11
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
 #endif
@@ -47,11 +47,9 @@ int ncg_patches_apply(NcgBuf *b, NcgPatchList *p, const size_t *label_offs, int 
         size_t target = label_offs[pt->label_id];
         if (target == (size_t)-1) return -1; //branch to a label that was never placed
         if (is_a64) {
-            //
-            // AArch64: patch the 32-bit insn at `at`.
-            // B: imm26 = (target - at) / 4
-            // B.cond: imm19 in bits 23:5
-            //
+            //aArch64: patch the 32-bit insn at `at`.
+            //b: imm26 = (target - at) / 4
+            //b.cond: imm19 in bits 23:5
             if (pt->at + 4 > b->len) return -1;
             uint32_t insn = (uint32_t)b->data[pt->at] |
                 ((uint32_t)b->data[pt->at + 1] << 8) |
@@ -62,11 +60,11 @@ int ncg_patches_apply(NcgBuf *b, NcgPatchList *p, const size_t *label_offs, int 
             int64_t imm = off >> 2;
             if ((insn & 0xFC000000u) == 0x14000000u ||
                 (insn & 0xFC000000u) == 0x94000000u) {
-                // B or BL
+                //b or BL
                 if (imm < -(1 << 25) || imm >= (1 << 25)) return -1;
                 insn = (insn & 0xFC000000u) | ((uint32_t)imm & 0x03FFFFFFu);
             } else if ((insn & 0xFF000010u) == 0x54000000u) {
-                // B.cond
+                //b.cond
                 if (imm < -(1 << 18) || imm >= (1 << 18)) return -1;
                 insn = (insn & 0xFF00001Fu) | (((uint32_t)imm & 0x7FFFFu) << 5);
             } else {
