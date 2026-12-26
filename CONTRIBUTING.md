@@ -24,6 +24,7 @@ NASM is **not** required (native backend only).
 | `src/runtime/` | Host-side helpers |
 | `examples/` | Regression samples |
 | `docs/` | Language guide, architecture, native |
+| `examples/rmh/` | sample `.rmh` headers |
 | `tools/rmh/` | Local package helper |
 
 ## Workflow
@@ -55,8 +56,6 @@ These are strict. If you see a violation in code you touch, fix it in the same P
 
 - C11, match surrounding code
 - Prefer small, testable changes over large rewrites of `lower.c` / encode files
-- Do not reintroduce the NASM backend or `emit.c` pipeline
-- Do not commit `*.o`, `*.orig`, `*.rej`, or `rmoxc` binaries
 
 ## Headers (`.rmh`)
 
