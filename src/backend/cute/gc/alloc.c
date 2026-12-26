@@ -1,5 +1,5 @@
 //alloc.c
-// expose POSIX under -std=c11
+//expose POSIX under -std=c11
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
 #endif
@@ -63,10 +63,8 @@ void *gc_realloc_gc(void *ptr, size_t new_size) {
         gc_panic("gc_realloc_gc: pointer is not a GC object");
     GcBlock *oldb = gc_block_from_payload(ptr);
     if (new_size <= oldb->header.size) {
-        //
-        // Do not shrink the stored capacity; only the logical use shrinks.
-        // heap_used stays the same for the capacity still reserved.
-        //
+        //do not shrink the stored capacity; only the logical use shrinks.
+        //heap_used stays the same for the capacity still reserved.
         (void)new_size;
         return ptr;
     }
