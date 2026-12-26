@@ -1,6 +1,6 @@
 # Native backend
 
-rMox **2.5** compiles IR to machine code and ELF64. This is the **only** backend (the old NASM path was removed).
+rMox **2.6** compiles IR to machine code and ELF64. This is the **only** backend (the old NASM path was removed).
 
 Lowering, register allocation, and encode live under `src/backend/cute/`.
 
