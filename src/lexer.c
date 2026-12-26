@@ -1,9 +1,7 @@
 //lexer.c
 
-//
-// Role: source text to token stream.
-// Handles identifiers, numbers, strings, operators, and line tracking.
-//
+//role: source text to token stream.
+//handles identifiers, numbers, strings, operators, and line tracking.
 #include "compiler.h"
 #include <errno.h>
 
@@ -21,7 +19,7 @@ static const Keyword keywords[] = {
     {"array", TOK_ARRAY}, {"dict", TOK_DICT}, {"alloc", TOK_ALLOC},
     {"free", TOK_FREE}, {"realloc", TOK_REALLOC}, {"defer", TOK_DEFER},
     {"null", TOK_NULL}, {"zero", TOK_ZERO}, {"sizeof", TOK_SIZEOF}, {"typeof", TOK_TYPEOF},
-    {"error", TOK_KW_ERROR}, {"import", TOK_IMPORT}, {"export", TOK_EXPORT},
+    {"error", TOK_KW_ERROR}, {"import", TOK_IMPORT}, {"include", TOK_INCLUDE}, {"export", TOK_EXPORT},
     {"override", TOK_OVERRIDE}, {"typedef", TOK_TYPEDEF},
     {"and", TOK_AND}, {"or", TOK_OR}, {"not", TOK_NOT},
     {"ptr", TOK_PTR}, {"shared", TOK_SHARED}, {"gen", TOK_GEN},
@@ -410,6 +408,7 @@ const char *token_type_name(TokenType t) {
         case TOK_SYSTEM: return "TOK_SYSTEM";
         case TOK_KW_ERROR: return "TOK_KW_ERROR";
         case TOK_IMPORT: return "TOK_IMPORT";
+        case TOK_INCLUDE: return "TOK_INCLUDE";
         case TOK_EXPORT: return "TOK_EXPORT";
         case TOK_OVERRIDE: return "TOK_OVERRIDE";
         case TOK_TYPEDEF: return "TOK_TYPEDEF";
