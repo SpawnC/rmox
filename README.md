@@ -131,18 +131,6 @@ docs/                language guide, architecture
 tools/rmh/           package helper
 ```
 
-## Releases
-
-| Version | Notes |
-|---------|--------|
-| **2.6** | `.rmh` headers, `include`, function prototypes |
-| **2.5** | aarch64 target, linear-scan RA |
-| **2.4** | x86 encoder under `targets/x86_64/` |
-| **2.3** | native runtime parity |
-| **2.2** | package paths + stdlib helpers |
-| **2.1** | `rmh` helper |
-| **2.0** | native codegen, GC, modules |
-
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).  
