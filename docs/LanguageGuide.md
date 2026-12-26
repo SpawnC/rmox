@@ -146,15 +146,22 @@ var int x = 50;
 print("%int", x);
 ```
 
-## Modules
+## Modules and headers
 
 ```rmox
 import "util";
+include "math";      // resolves lib/math.rmh or math.rmh
+include "math.rmh";
 ```
 
-Package search uses the importer directory, `RMOX_PATH`, `lib/`, `deps/`, `RMOX_DEPS`, and `rmox.toml` paths.
+`.rmh` files hold prototypes (no body, ends with `;`):
 
-Header-style `.rmh` / `include` is planned; today `import` pulls exported declarations from another `.rmx` unit.
+```rmox
+//math.rmh
+func abs(int x) -> int;
+```
+
+Provide the definition in a `.rmx` file. Package search uses the importer directory, `RMOX_PATH`, `lib/`, `deps/`, `RMOX_DEPS`, and `rmox.toml` paths.
 
 ## Memory and GC
 
