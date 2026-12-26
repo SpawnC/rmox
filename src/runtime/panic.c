@@ -1,10 +1,8 @@
 //panic.c
-//Role: runtime panic and error reporting functions.
-
 #include "runtime.h"
-
 #include <stdio.h>
 #include <stdlib.h>
+
 
 void rmx_panic(const char *msg) {
     fprintf(stderr, "rMox panic: %s\n", msg ? msg : "(unknown)");
@@ -27,4 +25,5 @@ void rmx_panic_bounds(rmx_int index, rmx_int size) {
 
 void rmx_error(rmx_string msg) {
     fprintf(stderr, "rMox error: %s\n", msg ? msg : "(unknown)");
+
 }
