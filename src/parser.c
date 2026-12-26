@@ -1325,15 +1325,36 @@ static AstNode *parse_declaration(Compiler *c) {
 
 
     if (match(c, TOK_IMPORT) || match(c, TOK_INCLUDE)) {
-        //import and include share AST_IMPORT; include prefers .rmh resolution
+        //import "x" / include "x" / include <stdio>
         AstNode *n = node_new(AST_IMPORT, previous(c).line, previous(c).col);
-        if (check(c, TOK_STRING_LIT)) {
+        n->as.import.path = NULL;
+        n->as.import.angled = 0;
+        if (match(c, TOK_LT)) {
+            //include <stdio> or <stdio.rmh>
+            n->as.import.angled = 1;
+            char buf[512];
+            size_t bl = 0;
+            buf[0] = 0;
+            while (!check(c, TOK_GT) && !check(c, TOK_EOF) && !check(c, TOK_SEMI)) {
+                Token t = c->current_token;
+                if (t.length <= 0) { advance(c); continue; }
+                if (bl + (size_t)t.length + 1 >= sizeof buf) break;
+                memcpy(buf + bl, t.start, (size_t)t.length);
+                bl += (size_t)t.length;
+                buf[bl] = 0;
+                advance(c);
+            }
+            if (!match(c, TOK_GT))
+                error_at(c, &c->current_token, "expected '>' after include path");
+            if (bl > 0)
+                n->as.import.path = strndup_own(buf, bl);
+        } else if (check(c, TOK_STRING_LIT)) {
             Token t = c->current_token;
-            n->as.import_path = strndup_own(t.start, (size_t)t.length);
+            n->as.import.path = strndup_own(t.start, (size_t)t.length);
             advance(c);
         } else if (check(c, TOK_IDENT)) {
             Token t = c->current_token;
-            n->as.import_path = strndup_own(t.start, (size_t)t.length);
+            n->as.import.path = strndup_own(t.start, (size_t)t.length);
             advance(c);
             while (match(c, TOK_DOT) && check(c, TOK_IDENT)) {
                 advance(c);
