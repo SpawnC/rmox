@@ -1,0 +1,7 @@
+//stdio.rmh
+//standard i/o (include <stdio>)
+func print(string s) -> void;
+func print_int(int v) -> void;
+func print_char(int c) -> void;
+func print_str(string s) -> void;
+func print_float(float f) -> void;
