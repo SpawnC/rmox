@@ -2,7 +2,7 @@
 #ifndef RMOX_COMPILER_H
 #define RMOX_COMPILER_H
 
-// glibc: expose POSIX (fork/waitpid/…) under -std=c11 without -D on the command line
+//glibc: expose POSIX (fork/waitpid/…) under -std=c11 without -D on the command line
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
 #endif
@@ -16,8 +16,8 @@
 #include <stdarg.h>
 
 #define RMOX_VERSION_MAJOR 2
-#define RMOX_VERSION_MINOR 5
-#define RMOX_VERSION_STRING "2.5"
+#define RMOX_VERSION_MINOR 6
+#define RMOX_VERSION_STRING "2.6"
 
 
 typedef enum {
@@ -64,6 +64,7 @@ typedef enum {
     TOK_SYSTEM,
     TOK_KW_ERROR,
     TOK_IMPORT,
+    TOK_INCLUDE,
     TOK_EXPORT,
     TOK_OVERRIDE,
     TOK_TYPEDEF,
