@@ -1,18 +1,14 @@
 //regalloc.c
-//
-// Linear-scan register allocator for the native backend.
-//
-// Algorithm (Poletto & Sarkar style, simplified):
-//   1. Compute live intervals [start,end] per vreg from IR order.
-//   2. Sort intervals by start.
-//   3. Maintain active list sorted by end.
-//   4. Expire ends before current start; free their phys regs.
-//   5. If free phys available, assign; else spill the active
-//      interval with the furthest end (or current if longer).
-//
-// Stack homes always exist at [fp-8*(v+1)]. Phys assignment is
-// an optimization; spills stay correct for arrays.
-//
+//linear-scan register allocator for the native backend.
+//algorithm (Poletto & Sarkar style, simplified):
+//1. Compute live intervals [start,end] per vreg from IR order.
+//2. Sort intervals by start.
+//3. Maintain active list sorted by end.
+//4. Expire ends before current start; free their phys regs.
+//5. If free phys available, assign; else spill the active
+//interval with the furthest end (or current if longer).
+//stack homes always exist at [fp-8*(v+1)]. Phys assignment is
+//an optimization; spills stay correct for arrays.
 #include "../../include/cute/regalloc.h"
 #include <stdlib.h>
 #include <string.h>
@@ -99,11 +95,9 @@ static int bit_get(const uint64_t *s, int v) { return (int)((s[v >> 6] >> (v & 6
 static void bit_set(uint64_t *s, int v) { s[v >> 6] |= (uint64_t)1 << (v & 63); }
 static void bit_clear(uint64_t *s, int v) { s[v >> 6] &= ~((uint64_t)1 << (v & 63)); }
 
-//
 //backward dataflow over the ir control flow graph, so that values carried
 //around a loop back edge stay live for the whole loop.
 //fills first/last with the hull of positions where each vreg is live.
-//
 static int compute_ranges(const IrFunc *fn, int nv, int *first, int *last) {
     int n = fn->inst_count;
     int words = (nv + 63) / 64;
@@ -168,11 +162,9 @@ static int compute_ranges(const IrFunc *fn, int nv, int *first, int *last) {
     return 0;
 }
 
-//
 //some vregs must stay in memory: arrays are indexed through the frame, and
 //an address of a local escapes with unknown extent. returns 0 when the whole
 //function has to stay on the stack.
-//
 static int mark_pinned(const IrFunc *fn, int nv, char *pinned) {
     //gc scans only the stack, generators save vregs by index
     if (fn->is_gc || fn->is_gen) return 0;
@@ -196,16 +188,14 @@ static int cmp_start(const void *a, const void *b) {
     const NcgLiveInterval *x = (const NcgLiveInterval *)a;
     const NcgLiveInterval *y = (const NcgLiveInterval *)b;
     if (x->start != y->start) return x->start - y->start;
-    // shorter first when starts equal — better chance to fit in scarce pool
+    //shorter first when starts equal — better chance to fit in scarce pool
     int lx = x->end - x->start;
     int ly = y->end - y->start;
     if (lx != ly) return lx - ly;
     return x->vreg - y->vreg;
 }
 
-//
-// Active set: intervals currently covering `pos`, sorted by end ascending.
-//
+//active set: intervals currently covering `pos`, sorted by end ascending.
 typedef struct {
     NcgLiveInterval **items;
     int count;
@@ -229,7 +219,7 @@ static void active_push(ActiveSet *a, NcgLiveInterval *iv) {
         a->items = n;
         a->cap = ncap;
     }
-    // insert sorted by end
+    //insert sorted by end
     int i = a->count;
     while (i > 0 && a->items[i - 1]->end > iv->end) {
         a->items[i] = a->items[i - 1];
@@ -245,7 +235,7 @@ static void active_remove_at(ActiveSet *a, int idx) {
     a->count--;
 }
 
-// Expire intervals that ended before `pos`.
+//expire intervals that ended before `pos`.
 static void expire_old(ActiveSet *a, int pos, int *free_regs, int *n_free, int n_pool) {
     (void)n_pool;
     int i = 0;
@@ -264,17 +254,17 @@ static int take_free(int *free_regs, int *n_free) {
     return free_regs[--(*n_free)];
 }
 
-// Spill: pick active with latest end; if current ends later, spill current.
+//spill: pick active with latest end; if current ends later, spill current.
 static void spill_one(ActiveSet *a, NcgLiveInterval *cur, int *free_regs, int *n_free) {
     if (a->count == 0) {
         cur->spilled = 1;
         cur->assigned = -1;
         return;
     }
-    // furthest end is last in sorted-by-end list
+    //furthest end is last in sorted-by-end list
     NcgLiveInterval *victim = a->items[a->count - 1];
     if (victim->end > cur->end) {
-        // spill victim, take its reg
+        //spill victim, take its reg
         cur->assigned = victim->assigned;
         cur->spilled = 0;
         victim->spilled = 1;
@@ -322,7 +312,7 @@ int ncg_regalloc_run(const IrFunc *fn, const NcgReg *pool, int n_pool, NcgRegAll
         return -1;
     }
 
-    // build interval array for live vregs only
+    //build interval array for live vregs only
     int n_iv = 0;
     for (int v = 0; v < nv; v++)
         if (first[v] >= 0 && !pinned[v]) n_iv++;
@@ -368,7 +358,7 @@ int ncg_regalloc_run(const IrFunc *fn, const NcgReg *pool, int n_pool, NcgRegAll
         }
     }
 
-    // write vreg_map
+    //write vreg_map
     out->spill_count = 0;
     out->assigned_count = 0;
     for (int i = 0; i < n_iv; i++) {
@@ -381,7 +371,7 @@ int ncg_regalloc_run(const IrFunc *fn, const NcgReg *pool, int n_pool, NcgRegAll
             out->assigned_count++;
         }
     }
-    // unused already set
+    //unused already set
 
     active_free(&active);
     free(free_regs);
@@ -394,7 +384,7 @@ int ncg_regalloc_run(const IrFunc *fn, const NcgReg *pool, int n_pool, NcgRegAll
 int ncg_regalloc_for_target(const IrFunc *fn, NcgRegAllocResult *out) {
     const NcgTarget *t = ncg_target_current();
     if (!t || t->n_ra_pool <= 0) {
-        // no pool - all spill
+        //no pool - all spill
         return ncg_regalloc_run(fn, NULL, 0, out);
     }
     return ncg_regalloc_run(fn, t->r_ra_pool, t->n_ra_pool, out);
