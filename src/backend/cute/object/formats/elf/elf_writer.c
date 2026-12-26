@@ -1,9 +1,7 @@
 //elf_writer.c
 
-//
-// Role: write NcgObject as ELF64 relocatable (.o).
-// Sections: .text .data .rodata .bss .rela.text .note.GNU-stack
-//
+//role: write NcgObject as ELF64 relocatable (.o).
+//sections: .text .data .rodata .bss .rela.text .note.GNU-stack
 #define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,11 +118,9 @@ void ncg_object_free(NcgObject *obj) {
 
 int ncg_object_add_symbol(NcgObject *obj, const char *name, NcgSymBind bind, NcgSecKind sec, size_t value, size_t size) {
     if (!obj || !name) return -1;
-    //
-    // If this name was introduced as EXTERN (forward call) and we now
-    // define it as GLOBAL, upgrade the existing entry instead of
-    // emitting both UND and GLOBAL for the same symbol.
-    //
+    //if this name was introduced as EXTERN (forward call) and we now
+    //define it as GLOBAL, upgrade the existing entry instead of
+    //emitting both UND and GLOBAL for the same symbol.
     for (int i = 0; i < obj->symbol_count; i++) {
         if (!obj->symbols[i].name || strcmp(obj->symbols[i].name, name) != 0)
             continue;
@@ -352,10 +348,8 @@ int ncg_object_write_elf(const NcgObject *obj, const char *path) {
     sh[SH_SHSTR].sh_size = shstr.len;
     sh[SH_SHSTR].sh_addralign = 1;
 
-    //
-    // Empty .note.GNU-stack marks the object as not requiring an
-    // executable stack (linker warning otherwise).
-    //
+    //empty .note.GNU-stack marks the object as not requiring an
+    //executable stack (linker warning otherwise).
     sh[SH_NOTE].sh_name = name_note;
     sh[SH_NOTE].sh_type = SHT_PROGBITS;
     sh[SH_NOTE].sh_flags = 0;
