@@ -13,7 +13,7 @@ Brief description of what this PR changes.
 ## Checklist
 
 - [ ] Builds with `make` (or `./build.sh`)
-- [ ] Relevant `examples/` still work (`-run` and/or `-native` if touched)
+- [ ] Relevant `examples/` still work (`-run` / examples if touched)
 - [ ] No `/* */` block comments in new C (use `//` only)
 - [ ] File headers stay as `//filename` at the top
 - [ ] README / docs updated when behavior changes
