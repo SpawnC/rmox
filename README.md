@@ -6,7 +6,7 @@
 
 **rMox** is a statically typed systems language for Linux x86-64.
 
-The compiler is written in C11. Pipeline: source → IR → native machine code → ELF → link with runtime.
+The compiler is written in C11. Pipeline: source → IR → machine code → ELF → link.
 
 **Current release: 2.6**
 
@@ -16,11 +16,11 @@ The compiler is written in C11. Pipeline: source → IR → native machine code 
 - `int`, `bool`, `char`, `string`, `float`, `void`
 - `ptr[T]`, `array T [N]`, `any` / `voidptr`, function pointers
 - Structs, enums, `defer`, generators (`yield`), `spawn` / `await`
-- Modules with `import` / `export` (headers planned as `.rmh` / `include`)
+- Modules with `import` / `include` and `.rmh` headers
 - Package search: `deps/`, `RMOX_PATH`, `RMOX_DEPS`, `rmox.toml` paths
 - Stdlib: `print`, `print_int`, `print_float`, `len`, `min`, `max`, `clamp`, `sign`, `assert`, strings
 - Optional GC on `gc func` regions
-- Native codegen for **x86_64** and **aarch64** (`src/backend/cute/`)
+- Native codegen for **x86_64** and **aarch64**
 - `rmh` local project helper (`tools/rmh/`)
 
 ## Requirements
@@ -28,9 +28,6 @@ The compiler is written in C11. Pipeline: source → IR → native machine code 
 - Linux x86-64 (host)
 - `gcc` or `clang` (C11)
 - GNU Make
-- `ld` / `gcc` for linking
-
-NASM is **not** required. The old NASM backend was removed.
 
 ## Build
 
@@ -74,24 +71,22 @@ func add(int a, int b) -> int {
     return a + b;
 }
 
-import "util";
+include "math";
 ```
 
-Full syntax, types, control flow, modules, and stdlib:
+Full syntax and stdlib:
 
 - **[Language guide](docs/LanguageGuide.md)**
 - **[Architecture](docs/architecture.md)**
-- **[Native backend](docs/NATIVE.md)**
 
 ## Packages
 
 ```bash
-# layout
-deps/util/src/main.rmx   # export func ...
+deps/util/src/main.rmx
 app.rmx                  # import "util";
 ```
 
-Search order includes the importer directory, `RMOX_PATH`, `lib/`, `deps/`, `RMOX_DEPS`, and `path = "..."` entries in `rmox.toml`.
+Search order includes the importer directory, `RMOX_PATH`, `deps/`, `RMOX_DEPS`, and `path = "..."` entries in `rmox.toml`.
 
 ```bash
 export RMOX_DEPS=/path/to/extra/packages
@@ -127,12 +122,12 @@ export RMOX_RT=/path/to/rmox/src/backend/cute/runtime/rmox_rt.c
 ## Project layout
 
 ```text
-src/                 front-end (lexer, parser, semantic, …)
-src/backend/         IR + native driver (`ncg_native.c`)
+src/                 front-end
+src/backend/         IR + native driver
 src/backend/cute/    machine codegen, ELF, GC, runtime
 src/runtime/         host helpers
-examples/            sample programs
-docs/                LanguageGuide, architecture, NATIVE
+examples/            samples
+docs/                language guide, architecture
 tools/rmh/           package helper
 ```
 
@@ -141,12 +136,12 @@ tools/rmh/           package helper
 | Version | Notes |
 |---------|--------|
 | **2.6** | `.rmh` headers, `include`, function prototypes |
-| **2.5** | aarch64 target files; linear-scan RA; `-target aarch64`; native is the only backend |
+| **2.5** | aarch64 target, linear-scan RA |
 | **2.4** | x86 encoder under `targets/x86_64/` |
-| **2.3** | native runtime parity + `docs/NATIVE.md` |
+| **2.3** | native runtime parity |
 | **2.2** | package paths + stdlib helpers |
 | **2.1** | `rmh` helper |
-| **2.0** | native path, GC, modules 2.0 |
+| **2.0** | native codegen, GC, modules |
 
 ## Contributing
 
