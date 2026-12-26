@@ -225,13 +225,12 @@ static void usage(const char *prog) {
         "  -c            object file only (.o, no link)\n"
         "  -run          compile, link, and run\n"
         "  -target <isa> x86_64 (default) or aarch64\n"
-        "  -native       accepted for compatibility (always on)\n"
         "  -v, --version print version and exit\n"
         "  --verbose     extra progress messages\n"
         "  --help        show this help\n"
         "\n"
         "Pipeline: parse -> check -> semantic -> IR -> native ELF -> gcc link\n"
-        "No NASM backend. Object code is emitted directly.\n",
+        "Targets: -target x86_64 | aarch64\n",
         RMOX_VERSION_STRING, prog);
 }
 
@@ -644,7 +643,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             output = argv[++i];
         } else if (strcmp(argv[i], "-S") == 0) {
-            fprintf(stderr, "rmoxc: -S (NASM assembly) was removed; use -c for object files\n");
+            fprintf(stderr, "rmoxc: unknown option -S (use -c for object files)\n");
             return 1;
         } else if (strcmp(argv[i], "-c") == 0) {
             obj_only = 1;
@@ -653,7 +652,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "-native") == 0) {
             //always on; kept for old scripts
         } else if (strcmp(argv[i], "-nasm") == 0) {
-            fprintf(stderr, "rmoxc: -nasm backend was removed; native codegen is the only backend\n");
+            fprintf(stderr, "rmoxc: unknown option -nasm\n");
             return 1;
         } else if (strcmp(argv[i], "-target") == 0) {
             if (i + 1 >= argc) {
@@ -700,7 +699,7 @@ int main(int argc, char **argv) {
     if (ends_with(output, ".o"))
         obj_only = 1;
     if (ends_with(output, ".asm") || ends_with(output, ".s")) {
-        fprintf(stderr, "rmoxc: assembly output was removed with the NASM backend\n");
+        fprintf(stderr, "rmoxc: assembly listing is not supported\n");
         return 1;
     }
 
@@ -740,7 +739,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    //native codegen only (NASM backend removed).
+    //native codegen
     if (strcmp(target_name, "aarch64") == 0)
         ncg_target_set(ncg_target_aarch64());
     else
