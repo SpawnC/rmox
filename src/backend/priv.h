@@ -1,4 +1,4 @@
-//backend/priv.h
+//priv.h
 #ifndef RMOX_BACKEND_PRIV_H
 #define RMOX_BACKEND_PRIV_H
 
