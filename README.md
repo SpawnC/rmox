@@ -8,7 +8,7 @@
 
 The compiler is written in C11. Pipeline: source → IR → native machine code → ELF → link with runtime.
 
-**Current release: 2.5**
+**Current release: 2.6**
 
 ## Features
 
@@ -144,6 +144,7 @@ tools/rmh/           package helper
 
 | Version | Notes |
 |---------|--------|
+| **2.6** | `.rmh` headers, `include`, function prototypes |
 | **2.5** | aarch64 target files; linear-scan RA; `-target aarch64`; native is the only backend |
 | **2.4** | x86 encoder under `targets/x86_64/` |
 | **2.3** | native runtime parity + `docs/NATIVE.md` |
