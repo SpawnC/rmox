@@ -1,6 +1,6 @@
 //ncg_native.c
 
-//role: -native driver entry.
+//role: native codegen driver.
 //lowers the shared IR module into an ELF relocatable object via ncg_.
 #include "../compiler.h"
 #include "../ir.h"
@@ -27,13 +27,13 @@ bool ncg_compile_to_obj(Compiler *c, AstNode *program, const char *obj_path) {
     ir_optimize_module(&mod);
     NcgObject obj;
     if (ncg_lower_module_to_object(c, &mod, &obj) != 0) {
-        fprintf(stderr, "rmoxc: -native: IR lowering to machine code failed\n");
+        fprintf(stderr, "rmoxc: IR lowering to machine code failed\n");
         ncg_object_free(&obj);
         ir_module_free(&mod);
         return false;
     }
     if (ncg_object_write_elf(&obj, obj_path) != 0) {
-        fprintf(stderr, "rmoxc: -native: failed to write object %s\n", obj_path);
+        fprintf(stderr, "rmoxc: failed to write object %s\n", obj_path);
         ncg_object_free(&obj);
         ir_module_free(&mod);
         return false;
