@@ -4,7 +4,6 @@
 //control flow, defer, generators, returns, and local allocation.
 #include "../compiler.h"
 #include "../ir.h"
-#include "../rmox_float.h"
 #include "priv.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -858,7 +857,6 @@ bool ir_compile(Compiler *c, AstNode *program, const char *out_path) {
     locals_clear();
     fields_clear();
     loop_sp = 0;
-    float_pool_clear();
 
     if (!program) return false;
 
