@@ -1,9 +1,12 @@
 //parser.c
 
-//
-// Role: recursive-descent parser.
-// Builds the AST from the lexer token stream for the full language grammar.
-//
+//role: recursive-descent parser.
+//builds the AST from the lexer token stream for the full language grammar.
+//expose POSIX under -std=c11
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+
 #include "compiler.h"
 #include <stdarg.h>
 
@@ -262,7 +265,7 @@ static Type *type_from_token(TokenType t) {
     }
 }
 
-//Parse: func(T1, T2, ...) -> Ret   or   func(T1, T2, ...)
+//parse: func(T1, T2, ...) -> Ret   or   func(T1, T2, ...)
 static Type *parse_func_type(Compiler *c) {
     Type *ft = type_new(TYPE_FUNC);
     ft->return_type = type_new(TYPE_VOID);
@@ -355,6 +358,10 @@ static Type *parse_type(Compiler *c) {
             if (check(c, TOK_INT_LIT)) {
                 t->array_size = (int)c->current_token.as.int_val;
                 advance(c);
+                if (t->array_size <= 0) {
+                    error_at(c, &c->previous_token,
+                             "array size must be greater than 0");
+                }
             } else {
                 error_at(c, &c->current_token, "expected integer size in array[]");
             }
@@ -549,7 +556,7 @@ static AstNode *parse_postfix(Compiler *c) {
             expr = mem;
         }
         else if (check(c, TOK_CARET)) {
-                        //Disambiguate postfix deref p^ vs binary XOR a ^ b:
+                        //disambiguate postfix deref p^ vs binary XOR a ^ b:
             //look one token past the caret without consuming permanently.
             const char *save_cur = c->current;
             int save_line = c->line, save_col = c->col;
@@ -624,7 +631,7 @@ static AstNode *parse_unary(Compiler *c) {
 static AstNode *parse_binary(Compiler *c, int min_prec);
 
 static int get_precedence(TokenType op) {
-    //C-like: higher number = tighter binding
+    //c-like: higher number = tighter binding
 
     switch (op) {
         case TOK_OR:                      return 1;  //||
@@ -1011,10 +1018,8 @@ static AstNode *parse_statement(Compiler *c) {
         n->as.asm_stmt.is_block = true;
 
         if (match(c, TOK_LBRACE)) {
-            //
-            // Capture raw text between braces for both NASM emit and -native.
-            // Prefer a single string literal if that is the whole body.
-            //
+            //capture raw text between braces for both NASM emit and -native.
+            //prefer a single string literal if that is the whole body.
             if (check(c, TOK_STRING_LIT)) {
                 Token st = c->current_token;
                 advance(c);
@@ -1198,6 +1203,11 @@ static AstNode *parse_func(Compiler *c) {
         }
     }
 
+    //prototype: func f(int x) -> int;
+    if (match(c, TOK_SEMI)) {
+        n->as.func.body = NULL;
+        return n;
+    }
     n->as.func.body = parse_block(c);
     return n;
 }
@@ -1314,7 +1324,8 @@ static AstNode *parse_declaration(Compiler *c) {
     }
 
 
-    if (match(c, TOK_IMPORT)) {
+    if (match(c, TOK_IMPORT) || match(c, TOK_INCLUDE)) {
+        //import and include share AST_IMPORT; include prefers .rmh resolution
         AstNode *n = node_new(AST_IMPORT, previous(c).line, previous(c).col);
         if (check(c, TOK_STRING_LIT)) {
             Token t = c->current_token;
