@@ -1,9 +1,7 @@
 //ncg_native.c
 
-//
-// Role: -native driver entry.
-// Lowers the shared IR module into an ELF relocatable object via ncg_.
-//
+//role: -native driver entry.
+//lowers the shared IR module into an ELF relocatable object via ncg_.
 #include "../compiler.h"
 #include "../ir.h"
 #include "ir_bridge.h"
@@ -13,12 +11,16 @@ void ir_optimize_module(IrModule *mod);
 #include <stdlib.h>
 
 bool ncg_compile_to_obj(Compiler *c, AstNode *program, const char *obj_path) {
-    //
-    // Pipeline: AST -> shared IR -> optional opt -> ELF object via lower/encode.
-    //
+    //pipeline: AST -> shared IR -> optional opt -> ELF object via lower/encode.
     IrModule mod;
     memset(&mod, 0, sizeof(mod));
-    if (!ir_lower(c, program, &mod) || c->error_count > 0) {
+    if (!ir_lower(c, program, &mod)) {
+        fprintf(stderr, "rmoxc: ir lowering failed\n");
+        ir_module_free(&mod);
+        return false;
+    }
+    if (c->error_count > 0) {
+        fprintf(stderr, "rmoxc: ir lowering reported %d error(s)\n", c->error_count);
         ir_module_free(&mod);
         return false;
     }
