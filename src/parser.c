@@ -1018,7 +1018,7 @@ static AstNode *parse_statement(Compiler *c) {
         n->as.asm_stmt.is_block = true;
 
         if (match(c, TOK_LBRACE)) {
-            //capture raw text between braces for both NASM emit and -native.
+            //capture raw text between braces for inline asm.
             //prefer a single string literal if that is the whole body.
             if (check(c, TOK_STRING_LIT)) {
                 Token st = c->current_token;
