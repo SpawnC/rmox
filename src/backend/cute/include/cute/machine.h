@@ -6,11 +6,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-//
-// Physical register ids for the *current* target.
-// Names are x86-64 today; AArch64 will map its own bank via targets/aarch64.
-// Mid-end should treat these as opaque phys regs after regalloc.
-//
+//physical register ids for the *current* target.
+//names are x86-64 today; AArch64 will map its own bank via targets/aarch64.
+//mid-end should treat these as opaque phys regs after regalloc.
 typedef enum {
     NCG_REG_RAX = 0, NCG_REG_RCX, NCG_REG_RDX, NCG_REG_RBX,
     NCG_REG_RSP, NCG_REG_RBP, NCG_REG_RSI, NCG_REG_RDI,
@@ -128,7 +126,7 @@ int  ncg_reg_code(NcgReg r);
 const char *ncg_reg_name(NcgReg r);
 
 
-// x86-only; prefer ncg_encode() from target.h
+//x86-only; prefer ncg_encode() from target.h
 int ncg_x86_encode(NcgBuf *b, const NcgInst *ins);
 
 
@@ -144,9 +142,7 @@ typedef struct {
     int cap;
 } NcgPatchList;
 
-//
-// kind: 0 auto/x86-ish, 1 CALL26, 2 JUMP26, 3 ADR_PREL_PG_HI21, 4 ADD_ABS_LO12_NC, 5 PC32
-//
+//kind: 0 auto/x86-ish, 1 CALL26, 2 JUMP26, 3 ADR_PREL_PG_HI21, 4 ADD_ABS_LO12_NC, 5 PC32
 typedef struct {
     size_t at;
     size_t from;
