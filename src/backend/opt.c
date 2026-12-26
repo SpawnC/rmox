@@ -1,6 +1,4 @@
 //opt.c
-//backend/opt.c
-
 //role: IR-level optimisations.
 //constant folding and simple peephole patterns on IrInst lists.
 #include "../compiler.h"
