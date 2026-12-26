@@ -1,9 +1,7 @@
 //lower_stmt.c
 
-//
-// Role: AST statements to IR instructions.
-// Control flow, defer, generators, returns, and local allocation.
-//
+//role: AST statements to IR instructions.
+//control flow, defer, generators, returns, and local allocation.
 #include "../compiler.h"
 #include "../ir.h"
 #include "../rmox_float.h"
@@ -238,7 +236,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                             }
                             continue;
                         }
-                        // array arg: pass each element vreg (pass-by-value)
+                        //array arg: pass each element vreg (pass-by-value)
                         if (arg && arg->kind == AST_IDENT) {
                             int abase = 0, alen = 0;
                             if (array_find(arg->as.name, &abase, &alen)) {
@@ -343,7 +341,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                             }
                             continue;
                         }
-                        // array arg: pass each element vreg (pass-by-value)
+                        //array arg: pass each element vreg (pass-by-value)
                         if (arg && arg->kind == AST_IDENT) {
                             int abase = 0, alen = 0;
                             if (array_find(arg->as.name, &abase, &alen)) {
@@ -494,7 +492,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
 
             if (is_array) {
                 int elem = new_vreg(f);
-                                //IR_LOAD with b=alen, imm=abase, a=idx -> bounds-checked slot load
+                                //iR_LOAD with b=alen, imm=abase, a=idx -> bounds-checked slot load
                 func_emit(f, IR_LOAD, elem, idx, alen, abase, NULL);
                 func_emit(f, IR_COPY, vr, elem, -1, 0, NULL);
             } else {
@@ -689,6 +687,8 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             break;
 
         case AST_FUNC_DECL: {
+            //header-only prototype from .rmh: typecheck only, no ir
+            if (!node->as.func.body) break;
             IrFunc *nf = mod_add_func(m, node->as.func.name ? node->as.func.name : "fn");
             nf->is_gc = node->as.func.is_gc;
             nf->is_gen = node->as.func.is_gen;
@@ -882,7 +882,7 @@ bool ir_compile(Compiler *c, AstNode *program, const char *out_path) {
     }
 
     ir_optimize_module(&mod);
-    // NASM emit removed; codegen is ncg_compile_to_obj (-native only).
+    //nASM emit removed; codegen is ncg_compile_to_obj (-native only).
     (void)out_path;
     (void)c;
     ir_module_free(&mod);
