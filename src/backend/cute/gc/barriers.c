@@ -27,10 +27,8 @@ void gc_barrier_clear_dirty(void) {
 }
 
 void gc_barrier_mark_dirty(void) {
-    //
-    // Mark objects referenced by dirty slots and push them onto the
-    // active mark stack so their children are scanned.
-    //
+    //mark objects referenced by dirty slots and push them onto the
+    //active mark stack so their children are scanned.
     for (int i = 0; i < dirty_count; i++) {
         void **slot = dirty_slots[i];
         if (!slot || !*slot) continue;
