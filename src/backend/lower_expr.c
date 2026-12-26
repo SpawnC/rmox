@@ -1,12 +1,9 @@
 //lower_expr.c
 
-//
-// Role: AST expressions to IR instructions.
-// Emits vregs, calls, string concat, float ops, and array indexing.
-//
+//role: AST expressions to IR instructions.
+//emits vregs, calls, string concat, float ops, and array indexing.
 #include "../compiler.h"
 #include "../ir.h"
-#include "../rmox_float.h"
 #include "priv.h"
 void ptr_targets_clear(void);
 void ptr_target_bind(int vreg, const char *name);
@@ -18,6 +15,15 @@ const char *ptr_target_lookup(int vreg);
 #include <stdarg.h>
 #include <limits.h>
 #include <ctype.h>
+
+//ieee754 single bits from double literal (f32 view)
+static uint32_t float_bits_from_f64(double d) {
+    float f = (float)d;
+    uint32_t bits = 0;
+    memcpy(&bits, &f, sizeof(bits));
+    return bits;
+}
+
 
 int next_label_id = 1;
 char *rf_names[256];
@@ -511,7 +517,6 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
         case AST_FLOAT_LIT: {
             int r = new_vreg(f);
             uint32_t bits = float_bits_from_f64(node->as.float_val);
-            float_pool_add_bits(bits);
             func_emit(f, IR_FIMM, r, -1, -1, (int64_t)(uint64_t)bits, NULL);
             return r;
         }
@@ -697,7 +702,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                             int idxv = new_vreg(f);
                             func_emit(f, IR_IMM, idxv, -1, -1, idx, NULL);
                             int dst = new_vreg(f);
-                                                        //IR_LOAD with b=alen triggers bounds check in emit
+                                                        //iR_LOAD with b=alen triggers bounds check in emit
                             func_emit(f, IR_LOAD, dst, idxv, alen, base, NULL);
                             return dst;
                         }
@@ -922,7 +927,6 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                                 func_emit(f, IR_IMM, dst, -1, -1, (int64_t)r, NULL);
                             else {
                                 uint32_t bits = float_bits_from_f64(r);
-                                float_pool_add_bits(bits);
                                 func_emit(f, IR_FIMM, dst, -1, -1, (int64_t)(uint64_t)bits, NULL);
                             }
                             return dst;
@@ -1090,7 +1094,6 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             if (operand && operand->kind == AST_FLOAT_LIT && node->as.binary.op == TOK_MINUS) {
                 int dst = new_vreg(f);
                 uint32_t bits = float_bits_from_f64(-operand->as.float_val);
-                float_pool_add_bits(bits);
                 func_emit(f, IR_FIMM, dst, -1, -1, (int64_t)(uint64_t)bits, NULL);
                 return dst;
             }
@@ -1175,9 +1178,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     func_emit(f, IR_IMM, dst, -1, -1, n, NULL);
                     return dst;
                 }
-                //
-                // Strings and other runtime lengths go through strlen.
-                //
+                //strings and other runtime lengths go through strlen.
                 if (arg) {
                     int v = lower_expr(c, m, f, arg);
                     func_emit(f, IR_ARG, -1, v, -1, 0, NULL);
@@ -1202,9 +1203,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 return dst;
             }
 
-            //
-            // clamp(x, lo, hi) -> min(max(x, lo), hi)
-            //
+            //clamp(x, lo, hi) -> min(max(x, lo), hi)
             if (fname && strcmp(bname, "clamp") == 0 && node->as.call.arg_count == 3) {
                 int x = lower_expr(c, m, f, node->as.call.args[0]);
                 int lo = lower_expr(c, m, f, node->as.call.args[1]);
@@ -1212,20 +1211,20 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 int t1 = new_vreg(f);
                 func_emit(f, IR_CMPGT, t1, x, lo, 0, NULL);
                 int mx = new_vreg(f);
-                // select: if x>lo then x else lo  -> use branches via IR
-                // simpler: max(x,lo) then min with hi via sequential compares in arithmetic form
-                // max: (a>b)?a:b
+                //select: if x>lo then x else lo  -> use branches via IR
+                //simpler: max(x,lo) then min with hi via sequential compares in arithmetic form
+                //max: (a>b)?a:b
                 {
                     int a = x, b = lo;
                     int gt = new_vreg(f);
                     func_emit(f, IR_CMPGT, gt, a, b, 0, NULL);
                     int lab_t = new_vreg(f); // misuse - use labels via IR_LABEL not available easily
-                    // emit max as: dst = a; if a < b dst = b
+                    //emit max as: dst = a; if a < b dst = b
                     int dst1 = new_vreg(f);
                     func_emit(f, IR_COPY, dst1, a, -1, 0, NULL);
                     int lt = new_vreg(f);
                     func_emit(f, IR_CMPLT, lt, a, b, 0, NULL);
-                    // cannot branch easily without stmt lower - use call min/max if exist
+                    //cannot branch easily without stmt lower - use call min/max if exist
                     (void)lt; (void)dst1; (void)gt;
                 }
                 func_emit(f, IR_ARG, -1, x, -1, 0, NULL);
@@ -1240,7 +1239,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             }
             if (fname && strcmp(bname, "sign") == 0 && node->as.call.arg_count == 1) {
                 int v = lower_expr(c, m, f, node->as.call.args[0]);
-                // sign(x): (x>0)-(x<0)
+                //sign(x): (x>0)-(x<0)
                 int gt = new_vreg(f);
                 int lt = new_vreg(f);
                 int z = new_vreg(f);
@@ -1259,13 +1258,9 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 return dst;
             }
 
-            //
-            // In gc functions heap ops go through the collector.
-            //
-            //
-            // GC builtins: language uses 1-arg gc_alloc(size); C API needs
-            // (size, type_id, flags). raw_alloc inside gc funcs is the same.
-            //
+            //in gc functions heap ops go through the collector.
+            //gC builtins: language uses 1-arg gc_alloc(size); C API needs
+            //(size, type_id, flags). raw_alloc inside gc funcs is the same.
             if (fname && (strcmp(bname, "gc_alloc") == 0 ||
                           (f && f->is_gc && strcmp(bname, "raw_alloc") == 0))) {
                 int av = 0;
@@ -1299,7 +1294,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 return dst;
             }
             if (f && f->is_gc && fname && strcmp(bname, "raw_free") == 0) {
-                // free is a no-op under GC
+                //free is a no-op under GC
                 if (node->as.call.arg_count >= 1)
                     (void)lower_expr(c, m, f, node->as.call.args[0]);
                 int dst = new_vreg(f);
@@ -1307,7 +1302,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 return dst;
             }
             if (f && f->is_gc && fname && strcmp(bname, "raw_realloc") == 0) {
-                // remap to gc_realloc_gc(ptr, size)
+                //remap to gc_realloc_gc(ptr, size)
                 int n = node->as.call.arg_count;
                 if (n >= 1) {
                     int a0 = lower_expr(c, m, f, node->as.call.args[0]);
@@ -1378,11 +1373,9 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             }
 
 
-            //
-            // print("%int", x) / print("a=%int b=%str\n", a, s)
-            // expands to print_int / print / print_str / print_char / print_float
-            // old print(s) and print_int(x) stay unchanged
-            //
+            //print("%int", x) / print("a=%int b=%str\n", a, s)
+            //expands to print_int / print / print_str / print_char / print_float
+            //old print(s) and print_int(x) stay unchanged
             if (fname && (strcmp(bname, "print") == 0 || strcmp(bname, "printf") == 0) &&
                 node->as.call.arg_count >= 2 &&
                 node->as.call.args[0] &&
@@ -1475,7 +1468,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 }
             }
 
-                        //Two-phase call lowering: evaluate ALL args first (so nested
+                        //two-phase call lowering: evaluate ALL args first (so nested
             //calls finish and do not interleave IR_ARG into arg_buf), then
             //emit IR_ARG sequence, then IR_CALL.
             int n = node->as.call.arg_count;
@@ -1606,7 +1599,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                     }
                     continue;
                 }
-                // array identifier: expand element vregs (pass-by-value)
+                //array identifier: expand element vregs (pass-by-value)
                 if (arg && arg->kind == AST_IDENT) {
                     int abase = 0, alen = 0;
                     if (array_find(arg->as.name, &abase, &alen)) {
@@ -1701,11 +1694,9 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
 
                 func_emit(f, IR_LABEL, -1, -1, -1, is_child, NULL);
                 int rv = lower_expr(c, m, f, e);
-                //
-                // Child cannot write the parent's task table after fork.
-                // Exit with the result so parent __rmox_await (waitpid) can
-                // recover WEXITSTATUS as the await value.
-                //
+                //child cannot write the parent's task table after fork.
+                //exit with the result so parent __rmox_await (waitpid) can
+                //recover WEXITSTATUS as the await value.
                 func_emit(f, IR_ARG, -1, slot, -1, 0, NULL);
                 func_emit(f, IR_ARG, -1, rv, -1, 1, NULL);
                 {
@@ -1809,7 +1800,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 int lr = local_get(f, tgt->as.name);
                 if (op != TOK_EQ) {
                     int cur = lr;
-                    // managed strings: s += t
+                    //managed strings: s += t
                     if (op == TOK_PLUS_EQ && tt && tt->kind == TYPE_STRING) {
                         func_emit(f, IR_ARG, -1, cur, -1, 0, NULL);
                         func_emit(f, IR_ARG, -1, val, -1, 1, NULL);
@@ -1981,7 +1972,7 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         }
                     }
                     int idxv = lower_expr(c, m, f, tgt->as.access.index);
-                                        //STORE with name=alen string, imm=base -> bounds in emit
+                                        //sTORE with name=alen string, imm=base -> bounds in emit
                     char alen_buf[32];
                     snprintf(alen_buf, sizeof alen_buf, "%d", alen);
                     func_emit(f, IR_STORE, -1, idxv, val, base, strndup_own(alen_buf, strlen(alen_buf)));
