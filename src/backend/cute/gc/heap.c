@@ -1,8 +1,6 @@
 //heap.c
 
-//
-// Role: GC heap segments, freelist, and block allocation.
-//
+//role: GC heap segments, freelist, and block allocation.
 #include "internal.h"
 
 GcHeap g_heap;
@@ -164,10 +162,8 @@ GcBlock *gc_heap_alloc_block(size_t payload) {
             freelist_push(rest);
             reuse->header.size = total - sizeof(GcBlock);
         }
-        //
-        // Keep the original capacity. Shrinking size permanently lost
-        // the rest of the block on later free/reuse.
-        //
+        //keep the original capacity. Shrinking size permanently lost
+        //the rest of the block on later free/reuse.
         if (reuse->header.size < payload)
             reuse->header.size = payload;
         reuse->header.flags = 0;
