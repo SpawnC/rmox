@@ -1,8 +1,6 @@
 //mark.c
 
-//
-// Role: mark phase. Roots, dirty slots, interior pointers.
-//
+//role: mark phase. Roots, dirty slots, interior pointers.
 #include "internal.h"
 
 typedef struct MarkStack {
@@ -46,10 +44,8 @@ static MarkStack *g_ms;
 static int looks_like_block(GcBlock *b) {
     if (!b) return 0;
     if (!gc_pointer_in_heap(b)) return 0;
-    //
-    // Accept any payload size the allocator produced.
-    // The old 16MB cap dropped legitimate large rooted objects.
-    //
+    //accept any payload size the allocator produced.
+    //the old 16MB cap dropped legitimate large rooted objects.
     if (b->header.size < GC_MIN_PAYLOAD) return 0;
     return 1;
 }
@@ -59,9 +55,7 @@ static void mark_visit_slot(void **slot, void *ud) {
     if (!slot || !*slot) return;
     void *p = *slot;
     if (!gc_pointer_in_heap(p)) return;
-    //
-    // Prefer exact payload start, then interior pointer lookup.
-    //
+    //prefer exact payload start, then interior pointer lookup.
     GcBlock *b = gc_find_block_containing(p);
     if (!b || !looks_like_block(b)) return;
     ms_push(g_ms, b);
@@ -96,11 +90,9 @@ extern int gc_scan_whole_stack;
 extern void *__libc_stack_end; //glibc: top of the main thread stack
 
 static void mark_scan_stack_range(void) {
-    //
-    // Generated code keeps every local on the stack, and callers of the
-    // current gc function (gc or not) may hold pointers too, so scan from
-    // here up to the stack base. The per-function bounds only cover one frame.
-    //
+    //generated code keeps every local on the stack, and callers of the
+    //current gc function (gc or not) may hold pointers too, so scan from
+    //here up to the stack base. The per-function bounds only cover one frame.
     volatile char here = 0;
     void *lo = gc_scan_whole_stack ? (void *)&here : gc_stack_lo();
     void *hi = gc_scan_whole_stack ? __libc_stack_end : gc_stack_hi();
@@ -128,9 +120,7 @@ void gc_mark_roots(void) {
         mark_visit_slot(slot, NULL);
     }
 
-    //
-    // Conservative scan of the active gc-function stack frame.
-    //
+    //conservative scan of the active gc-function stack frame.
     mark_scan_stack_range();
 
     for (GcBlock *b = g_heap.all_objects; b; b = b->next_all) {
@@ -138,11 +128,9 @@ void gc_mark_roots(void) {
             ms_push(g_ms, b);
     }
 
-    //
-    // Dirty slots from write barriers: push full objects so children scan.
-    //
+    //dirty slots from write barriers: push full objects so children scan.
     for (int i = 0; i < gc_barrier_dirty_count(); i++) {
-        // barrier exposes slots via mark helper below
+        //barrier exposes slots via mark helper below
     }
     gc_barrier_mark_dirty();
 
@@ -157,23 +145,17 @@ void gc_mark_roots(void) {
     gc_barrier_clear_dirty();
 }
 
-//
-// Called from barriers while g_ms is live during gc_mark_roots.
-//
+//called from barriers while g_ms is live during gc_mark_roots.
 void gc_mark_push_from_barrier(GcBlock *b) {
     if (g_ms && b)
         ms_push(g_ms, b);
 }
 
 
-//
-// Full mark phase entry used by gc_collect.
-//
+//full mark phase entry used by gc_collect.
 void gc_mark_run(void) {
-    //
-    // Clear marks from a previous aborted collect (sweep normally clears
-    // survivors; this is defensive for partial runs).
-    //
+    //clear marks from a previous aborted collect (sweep normally clears
+    //survivors; this is defensive for partial runs).
     for (GcBlock *b = g_heap.all_objects; b; b = b->next_all)
         b->header.flags &= ~GC_FLAG_MARKED;
     gc_mark_roots();
