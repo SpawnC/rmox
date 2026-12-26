@@ -1,7 +1,7 @@
 //asm_native.c
-//Restricted inline asm for -native.
-//Enough for syscalls, register/memory ALU, and simple control flow.
-//Not a full assembler: no macros, sections, AVX, or memory-memory ops.
+//restricted inline asm.
+//enough for syscalls, register/memory ALU, and simple control flow.
+//not a full assembler: no macros, sections, AVX, or memory-memory ops.
 #include "asm_native.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -63,7 +63,7 @@ static int parse_imm(const char **pp, int64_t *out) {
     return 1;
 }
 
-// [reg] or [reg+disp] or [reg-disp]
+//[reg] or [reg+disp] or [reg-disp]
 static int parse_mem(const char **pp, NcgReg *base, int32_t *disp) {
     const char *p = *pp;
     skip_ws(&p);
@@ -133,7 +133,7 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
     skip_ws(&p);
     if (!*p || *p == ';' || *p == '#') return 0;
 
-    // label:
+    //label:
     {
         const char *q = p;
         char name[64];
@@ -151,7 +151,7 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
         }
     }
 
-    // mnemonic
+    //mnemonic
     char mnem[32];
     int mi = 0;
     while (*p && !isspace((unsigned char)*p) && mi + 1 < (int)sizeof mnem)
@@ -163,8 +163,8 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
     memset(&in, 0, sizeof(in));
 
     if (strcmp(mnem, "nop") == 0) {
-        // xchg eax,eax as nop alternative: xor rax,rax would clobber - skip true nop
-        // encode via COMMENT noop: use mov rax,rax
+        //xchg eax,eax as nop alternative: xor rax,rax would clobber - skip true nop
+        //encode via COMMENT noop: use mov rax,rax
         in.op = NCG_OP_MOV_RR; in.dst = NCG_REG_RAX; in.src = NCG_REG_RAX;
         ncg_lower_push(out, in);
         return 0;
@@ -187,7 +187,7 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
         in.op = NCG_OP_POP; in.dst = r; ncg_lower_push(out, in); return 0;
     }
 
-    // jcc / jmp label
+    //jcc / jmp label
     if (mnem[0] == 'j') {
         char lab[64];
         if (!parse_label_name(&p, lab, sizeof lab))
@@ -217,7 +217,7 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
         if (parse_reg(&p, &r)) {
             in.op = NCG_OP_CALL_R; in.dst = r; ncg_lower_push(out, in); return 0;
         }
-        return fail(err, err_sz, "call: only call reg supported in -native asm");
+        return fail(err, err_sz, "call: only call reg supported in inline asm");
     }
 
     if (strcmp(mnem, "idiv") == 0) {
@@ -230,13 +230,13 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
         in.dst = r; ncg_lower_push(out, in); return 0;
     }
 
-    // two-operand: mov/add/sub/...
+    //two-operand: mov/add/sub/...
     if (strcmp(mnem, "mov") == 0 || strcmp(mnem, "add") == 0 || strcmp(mnem, "sub") == 0 ||
         strcmp(mnem, "and") == 0 || strcmp(mnem, "or") == 0 || strcmp(mnem, "xor") == 0 ||
         strcmp(mnem, "cmp") == 0 || strcmp(mnem, "imul") == 0 || strcmp(mnem, "test") == 0 ||
         strcmp(mnem, "lea") == 0 || strcmp(mnem, "shl") == 0 || strcmp(mnem, "sar") == 0) {
 
-        // dest: reg or mem
+        //dest: reg or mem
         NcgReg dreg = 0, sreg = 0;
         int32_t ddisp = 0;
         int dest_mem = 0;
@@ -252,7 +252,7 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
         p++;
         skip_ws(&p);
 
-        // src
+        //src
         int64_t imm = 0;
         int32_t sdisp = 0;
         int src_imm = 0, src_mem = 0;
@@ -276,7 +276,7 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
             } else if (dest_mem && !src_mem && !src_imm) {
                 in.op = NCG_OP_MOV_MR; in.src = sreg; in.base = dreg; in.disp = ddisp;
             } else {
-                return fail(err, err_sz, "mov form not supported in -native asm");
+                return fail(err, err_sz, "mov form not supported in inline asm");
             }
             ncg_lower_push(out, in);
             return 0;
@@ -296,7 +296,7 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
             ncg_lower_push(out, in);
             return 0;
         }
-        // alu
+        //alu
         if (dest_mem || src_mem)
             return fail(err, err_sz, "alu mem forms not supported; use reg,reg or reg,imm");
         if (src_imm) {
@@ -320,13 +320,11 @@ static int lower_line(NcgLowerResult *out, const char *line, AsmLab *labs, int *
         return 0;
     }
 
-    return fail(err, err_sz, "unsupported asm mnemonic in -native");
+    return fail(err, err_sz, "unsupported asm mnemonic");
 }
 
-//
 //reject anything after the expected operands, otherwise text is silently lost.
 //a ';' starts a comment.
-//
 static int check_operands(const char *line) {
     const char *p = line;
     skip_ws(&p);
