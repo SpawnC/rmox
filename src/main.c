@@ -248,6 +248,7 @@ static int ends_with(const char *s, const char *suf) {
 #define MAX_IMPORTED 512
 static char *imported_files[MAX_IMPORTED];
 static int imported_count = 0;
+static int need_stdio = 0;
 
 static int already_imported(const char *path) {
     for (int i = 0; i < imported_count; i++) {
@@ -353,24 +354,78 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
     for (int ii = 0; ii < n_imports; ii++) {
         AstNode *d = import_nodes[ii];
         if (!d || d->kind != AST_IMPORT) continue;
-        if (!d->as.import_path) {
+        if (!d->as.import.path) {
             diag_error(host, d, "r1", "import without path");
             continue;
         }
 
         char rel[512];
-        snprintf(rel, sizeof rel, "%s", d->as.import_path);
+        snprintf(rel, sizeof rel, "%s", d->as.import.path);
         strip_quotes(rel);
 
 
         //bare name: try .rmh then .rmx (include headers and modules)
         int bare = (!strchr(rel, '.') && !strchr(rel, '/'));
+        int angled = d->as.import.angled;
 
-
-        
         char candidates[64][1024];
         int nc = 0;
-        path_join(candidates[nc++], sizeof candidates[0], dir, rel);
+
+        //include <stdio> searches stdlibc / RMOX_INCLUDE, not the local file dir first
+        if (angled) {
+            char base[512];
+            snprintf(base, sizeof base, "%s", rel);
+            //strip optional .rmh
+            char *dot = strrchr(base, '.');
+            if (dot && (strcmp(dot, ".rmh") == 0 || strcmp(dot, ".rmx") == 0))
+                *dot = 0;
+            if (strcmp(base, "stdio") == 0 || strcmp(rel, "stdio.rmh") == 0)
+                need_stdio = 1;
+
+            const char *inc = getenv("RMOX_INCLUDE");
+            if (inc && inc[0]) {
+                char buf[2048];
+                snprintf(buf, sizeof buf, "%s", inc);
+                char *p = buf;
+                while (p && *p && nc < 50) {
+                    char *colon = strchr(p, ':');
+                    if (colon) *colon = 0;
+                    if (p[0]) {
+                        path_join(candidates[nc++], sizeof candidates[0], p, rel);
+                        char h[600];
+                        snprintf(h, sizeof h, "%s.rmh", base);
+                        path_join(candidates[nc++], sizeof candidates[0], p, h);
+                    }
+                    p = colon ? colon + 1 : NULL;
+                }
+            }
+            //compiler-relative and cwd stdlibc
+            path_join(candidates[nc++], sizeof candidates[0], "src/stdlibc", rel);
+            {
+                char h[600];
+                snprintf(h, sizeof h, "%s.rmh", base);
+                path_join(candidates[nc++], sizeof candidates[0], "src/stdlibc", h);
+                snprintf(candidates[nc++], sizeof candidates[0], "src/stdlibc/%s", h);
+            }
+            path_join(candidates[nc++], sizeof candidates[0], "stdlibc", rel);
+            {
+                char h[600];
+                snprintf(h, sizeof h, "%s.rmh", base);
+                path_join(candidates[nc++], sizeof candidates[0], "stdlibc", h);
+            }
+            //system-style prefixes
+            {
+                char h[600];
+                snprintf(h, sizeof h, "%s.rmh", base);
+                snprintf(candidates[nc++], sizeof candidates[0], "/usr/local/include/rmox/%s", h);
+                snprintf(candidates[nc++], sizeof candidates[0], "/usr/include/rmox/%s", h);
+            }
+            //next to importer as last resort
+            path_join(candidates[nc++], sizeof candidates[0], dir, rel);
+        }
+
+        if (!angled)
+            path_join(candidates[nc++], sizeof candidates[0], dir, rel);
         if (bare && nc < 56) {
             char h[600], x[600];
             snprintf(h, sizeof h, "%s.rmh", rel);
@@ -703,6 +758,15 @@ int main(int argc, char **argv) {
         free(source);
         return 1;
     }
+    //link stdio if object references print*
+    if (!need_stdio) {
+        char nmcmd[1200];
+        snprintf(nmcmd, sizeof nmcmd,
+                 "nm -u '%s' 2>/dev/null | grep -E ' print($|_int$|_char$|_str$|_float$)' >/dev/null",
+                 obj_path);
+        if (system(nmcmd) == 0)
+            need_stdio = 1;
+    }
 
     if (obj_only || ends_with(output, ".o")) {
         if (verbose) printf("rmoxc: wrote %s\n", obj_path);
@@ -742,9 +806,42 @@ int main(int argc, char **argv) {
             free(source);
             return 1;
         }
-        snprintf(cmd, sizeof cmd,
-                 "gcc -no-pie -O0 -o '%s' '%s' '%s' '%s'",
-                 output, obj_path, rt, gcpath);
+        //optional stdlibc/stdio.c only when include <stdio> was used
+        char stdio_c[1100];
+        stdio_c[0] = 0;
+        if (need_stdio) {
+            snprintf(stdio_c, sizeof stdio_c, "%s", rt);
+            char *slash = strrchr(stdio_c, '/');
+            //rt is .../cute/runtime/rmox_rt.c -> walk up to src/stdlibc/stdio.c
+            //prefer path relative to repo: src/stdlibc/stdio.c next to cwd
+            if (access("src/stdlibc/stdio.c", R_OK) == 0)
+                snprintf(stdio_c, sizeof stdio_c, "src/stdlibc/stdio.c");
+            else if (access("stdlibc/stdio.c", R_OK) == 0)
+                snprintf(stdio_c, sizeof stdio_c, "stdlibc/stdio.c");
+            else {
+                //derive from rt: .../src/backend/cute/runtime/rmox_rt.c
+                char tmp[1100];
+                snprintf(tmp, sizeof tmp, "%s", rt);
+                char *s = strstr(tmp, "/backend/");
+                if (s) {
+                    *s = 0;
+                    snprintf(stdio_c, sizeof stdio_c, "%s/stdlibc/stdio.c", tmp);
+                }
+            }
+            if (stdio_c[0] && access(stdio_c, R_OK) != 0) {
+                fprintf(stderr, "rmoxc: stdio requested but not found: %s\n", stdio_c);
+                free(source);
+                return 1;
+            }
+        }
+        if (need_stdio && stdio_c[0])
+            snprintf(cmd, sizeof cmd,
+                     "gcc -no-pie -O0 -o '%s' '%s' '%s' '%s' '%s'",
+                     output, obj_path, rt, gcpath, stdio_c);
+        else
+            snprintf(cmd, sizeof cmd,
+                     "gcc -no-pie -O0 -o '%s' '%s' '%s' '%s'",
+                     output, obj_path, rt, gcpath);
         int st = system(cmd);
         if (st != 0) {
             fprintf(stderr, "rmoxc: link failed (exit %d)\n  cmd: %s\n", st, cmd);
