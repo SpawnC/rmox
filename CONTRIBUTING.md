@@ -78,7 +78,7 @@ Prototypes use a trailing `;` and no body. Definitions live in a `.rmx` unit.
 ```bash
 make
 ./rmoxc examples/e_arith.rmx -run
-bash scripts/run_native_tests.sh
+./rmoxc examples/e_arith.rmx -run
 ```
 
 When you change codegen or runtime, run a wider slice of `examples/`.
