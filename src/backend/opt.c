@@ -1,7 +1,7 @@
 //opt.c
 //backend/opt.c
 
-//role: IR-level optimisations shared by NASM and native backends.
+//role: IR-level optimisations.
 //constant folding and simple peephole patterns on IrInst lists.
 #include "../compiler.h"
 #include "../ir.h"
