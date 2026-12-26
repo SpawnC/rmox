@@ -20,19 +20,17 @@ typedef struct NcgTarget {
     const char *name;
     int (*encode)(NcgBuf *buf, const NcgInst *ins);
     const char *(*reg_name)(int phys);
-    //
-    // ABI / scratch roles — lowering uses these, not hard-coded RAX/RBP.
-    //
+    //aBI / scratch roles - lowering uses these, not hard-coded RAX/RBP.
     NcgReg r_ret;
     NcgReg r_scratch0;
     NcgReg r_scratch1;
     NcgReg r_fp;
     NcgReg r_sp;
     NcgReg r_arg[8];
-    NcgReg r_ret_hi;       // second return reg (RDX / x1)
-    NcgReg r_callee[12];   // callee-saved to preserve across calls
+    NcgReg r_ret_hi;       //second return reg (RDX / x1)
+    NcgReg r_callee[12];   //callee-saved to preserve across calls
     int n_callee;
-    NcgReg r_ra_pool[16];  // regs safe for linear-scan assignment
+    NcgReg r_ra_pool[16];  //regs safe for linear-scan assignment
     int n_ra_pool;
 } NcgTarget;
 
