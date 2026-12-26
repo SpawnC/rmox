@@ -1,5 +1,5 @@
 //selftest.c
-// expose POSIX under -std=c11
+//expose POSIX under -std=c11
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
 #endif
@@ -111,7 +111,7 @@ static void test_stress_collect(void) {
 static void test_typeinfo_fields(void) {
     gc_init(NULL);
     gc_enter_gc_func();
-    // type id 100: two pointer fields at 0 and 8
+    //type id 100: two pointer fields at 0 and 8
     size_t offs[2] = { 0, 8 };
     gc_register_type(100, 16, offs, 2, NULL, NULL);
     void *root = NULL;
