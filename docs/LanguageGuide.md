@@ -150,9 +150,14 @@ print("%int", x);
 
 ```rmox
 import "util";
-include "math";      // resolves lib/math.rmh or math.rmh
+include "math";
 include "math.rmh";
+include <stdio>;     // system/stdlib header
 ```
+
+`include <name>` searches `RMOX_INCLUDE`, `src/stdlibc/`, `/usr/local/include/rmox/`, `/usr/include/rmox/`.
+
+I/O (`print`, `print_int`, …) lives in `stdlibc` and is linked only when needed.
 
 `.rmh` files hold prototypes (no body, ends with `;`):
 
