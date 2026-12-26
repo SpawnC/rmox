@@ -8,7 +8,6 @@
 #   src/parser.c            AST only
 #   src/checker.c           names / main / moral rules (not types)
 #   src/semantic.c          types + symbols
-#   src/rmox_float.c        float const helpers
 #   src/backend/ir.c        IR data structures
 #   src/backend/lower_expr.c  expressions -> IR
 #   src/backend/lower_stmt.c  statements -> IR
@@ -79,7 +78,6 @@ SRC = \
 	src/parser.c \
 	src/checker.c \
 	src/semantic.c \
-	src/rmox_float.c \
 	src/backend/ir.c \
 	src/backend/lower_expr.c \
 	src/backend/lower_stmt.c \
@@ -128,10 +126,9 @@ release:
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # header deps (coarse but enough)
-src/main.o src/lexer.o src/parser.o src/checker.o src/semantic.o src/rmox_float.o: src/compiler.h
+src/main.o src/lexer.o src/parser.o src/checker.o src/semantic.o: src/compiler.h
 src/backend/ir.o src/backend/lower_expr.o src/backend/lower_stmt.o src/backend/opt.o: \
 	src/compiler.h src/ir.h src/backend/priv.h
-src/backend/lower_expr.o: src/rmox_float.h
 src/runtime/runtime.o src/runtime/dict.o src/runtime/panic.o: src/runtime/runtime.h
 
 gc-test:
