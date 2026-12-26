@@ -1,6 +1,6 @@
 # rMox architecture
 
-Compiler structure for **2.5**: source → IR → native machine code → ELF → link.
+Compiler structure for **2.6**: source → IR → native machine code → ELF → link.
 
 ## Goals
 
@@ -84,5 +84,3 @@ src/backend/
 ./rmoxc examples/e_arith.rmx -o /tmp/e_arith
 /tmp/e_arith
 ```
-
-Native suite: `scripts/run_native_tests.sh`.
