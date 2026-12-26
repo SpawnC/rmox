@@ -4,7 +4,6 @@
 //print, traps, str_concat, async stubs, generator-adjacent helpers.
 //native objects are pure code+rodata, so we link this C file
 //instead and keep the same symbol names the IR expects.
-
 //expose POSIX under -std=c11
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
@@ -24,18 +23,6 @@
 #include <sys/mman.h>
 
 void panic(const char *msg);
-
-//--- basic I/O ---
-
-//print* moved to src/stdlibc/stdio.c (include <stdio>)
-
-//print* moved to src/stdlibc/stdio.c (include <stdio>)
-
-//print* moved to src/stdlibc/stdio.c (include <stdio>)
-
-//print* moved to src/stdlibc/stdio.c (include <stdio>)
-
-//--- exit / panic ---
 
 void __rmox_exit(int64_t code) {
     exit((int)code);
