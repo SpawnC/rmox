@@ -453,7 +453,10 @@ struct AstNode {
         } enum_decl;
 
 
-        char *import_path;
+        struct {
+            char *path;
+            int angled; //1 = include <...>
+        } import;
     } as;
 };
 
