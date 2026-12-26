@@ -1,6 +1,6 @@
 # src/
 
-Compiler sources. Everything that turns `.rmx` into a Linux x86-64 ELF binary lives under this tree.
+Compiler sources. Everything that turns `.rmx` into a Linux ELF binary lives under this tree.
 
 ## Pipeline
 
@@ -12,8 +12,8 @@ source
   → semantic.c
   → IR (backend/lower_*.c, ir.h)
   → opt.c
-  → emit.c (NASM)  or  backend/cute/ (-native)
-  → ld / gcc
+  → ncg_native.c → backend/cute/
+  → gcc link (+ rmox_rt.c)
 ```
 
 Driver: `main.c` (CLI, imports, deps search, link).
@@ -22,14 +22,13 @@ Driver: `main.c` (CLI, imports, deps search, link).
 
 | File | Role |
 |------|------|
-| `main.c` | CLI (`-o`, `-run`, `-S`, `-c`, `-native`, `-v`), import/`deps` resolution |
+| `main.c` | CLI, import / include / deps resolution, link |
 | `lexer.c` | Tokens |
 | `parser.c` | AST |
 | `checker.c` | Structure + `main` presence |
-| `semantic.c` | Types, symbols, builtins, moral error on `NULL` |
-| `compiler.h` | Shared AST/types/API, `RMOX_VERSION_*` |
+| `semantic.c` | Types, symbols, builtins |
+| `compiler.h` | Shared AST / types / API, version macros |
 | `ir.h` | IR ops and module structures |
-| `rmox_float.c` / `rmox_float.h` | Float helpers |
 
 ## backend/
 
@@ -37,31 +36,30 @@ Driver: `main.c` (CLI, imports, deps search, link).
 |------|------|
 | `lower_expr.c` | AST expressions → IR |
 | `lower_stmt.c` | AST statements → IR |
-| `emit.c` | Default backend: IR → NASM (reference behaviour) |
 | `opt.c` | IR constant fold / peephole |
-| `ncg_native.c` | Entry into `-native` |
+| `ncg_native.c` | Native codegen driver |
 | `priv.h` | Shared backend helpers |
 
-## backend/cute/ (`-native`)
+## backend/cute/
 
-Machine-code path (`ncg_` prefix). Folder name is historical.
+Machine-code path (`ncg_` prefix).
 
 - `codegen/lowering/` — IR → `NcgInst`
-- `codegen/machine/` — encode x86-64
-- `object/` — ELF64 `.o` writer
-- `runtime/rmox_rt.c` — linked C runtime for native binaries
-- `gc/` — opt-in mark-sweep library (`gc` keyword)
+- `codegen/machine/` — regalloc, patches, dispatch
+- `codegen/targets/x86_64/` — x86-64 encode + ABI
+- `codegen/targets/aarch64/` — AArch64 encode + ABI
+- `object/` — ELF `.o` writer
+- `runtime/rmox_rt.c` — linked C runtime
+- `gc/` — opt-in mark-sweep (`gc` keyword)
 
-See [docs/NATIVE.md](../docs/NATIVE.md) and [backend/cute/README.md](backend/cute/README.md).
+See [docs/architecture.md](../docs/architecture.md) and [docs/NATIVE.md](../docs/NATIVE.md).
 
 ## runtime/
 
-Host-side helpers used by some tool paths and tests (not the same as `rmox_rt.c`):
+Host-side helpers (separate from `rmox_rt.c`):
 
 | File | Role |
 |------|------|
 | `runtime.c` / `runtime.h` | Print / memory helpers |
 | `dict.c` | Dictionary helpers |
 | `panic.c` | Trap helpers |
-
-Generated NASM programs embed their own runtime in `emit.c`. Native programs link `backend/cute/runtime/rmox_rt.c`.
