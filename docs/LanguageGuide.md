@@ -199,8 +199,6 @@ Only under the x86_64 native path, restricted dialect (not full assembler). One 
 | `-run` | compile, link, run |
 | `-c` | object only |
 | `-target x86_64` \| `aarch64` | ISA (default x86_64) |
-| `-native` | no-op, native is default |
-| `-nasm` / `-S` | removed |
 
 ## Further reading
 
