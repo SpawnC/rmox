@@ -36,18 +36,16 @@ void ncg_target_init_x86_64(NcgTarget *out) {
     out->r_arg[3] = NCG_REG_RCX;
     out->r_arg[4] = NCG_REG_R8;
     out->r_arg[5] = NCG_REG_R9;
-    // callee-saved preserved in prologue/epilogue
+    //callee-saved preserved in prologue/epilogue
     out->r_callee[0] = NCG_REG_RBX;
     out->r_callee[1] = NCG_REG_R12;
     out->r_callee[2] = NCG_REG_R13;
     out->r_callee[3] = NCG_REG_R14;
     out->r_callee[4] = NCG_REG_R15;
     out->n_callee = 5;
-    //
-    // RA pool: callee-saved only. Survives print_int / calls.
-    // Prologue save_mask already spills these when assigned.
-    // Never put RAX/RCX/RDX/RSI/RDI/R8-R11 here.
-    //
+    //rA pool: callee-saved only. Survives print_int / calls.
+    //prologue save_mask already spills these when assigned.
+    //never put RAX/RCX/RDX/RSI/RDI/R8-R11 here.
     out->r_ra_pool[0] = NCG_REG_RBX;
     out->r_ra_pool[1] = NCG_REG_R12;
     out->r_ra_pool[2] = NCG_REG_R13;
@@ -69,18 +67,18 @@ void ncg_target_init_aarch64(NcgTarget *out) {
     out->reg_name = NULL;
     out->r_ret = (NcgReg)0;       // x0
     out->r_ret_hi = (NcgReg)1;    // x1 (second return / mod scratch)
-    // x9/x10: caller-saved temps, not overlapping args x0-x7
+    //x9/x10: caller-saved temps, not overlapping args x0-x7
     out->r_scratch0 = (NcgReg)9;
     out->r_scratch1 = (NcgReg)10;
     out->r_fp = (NcgReg)29;
     out->r_sp = (NcgReg)31;
     for (int i = 0; i < 8; i++)
         out->r_arg[i] = (NcgReg)i;
-    // callee-saved x19-x28
+    //callee-saved x19-x28
     for (int i = 0; i < 10; i++)
         out->r_callee[i] = (NcgReg)(19 + i);
     out->n_callee = 10;
-    // RA pool: x19-x28 callee-saved (AAPCS64)
+    //rA pool: x19-x28 callee-saved (AAPCS64)
     for (int i = 0; i < 10; i++)
         out->r_ra_pool[i] = (NcgReg)(19 + i);
     out->n_ra_pool = 10;
