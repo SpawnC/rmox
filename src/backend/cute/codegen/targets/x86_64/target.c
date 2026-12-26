@@ -1,4 +1,5 @@
 //target.c
+//x86_64 target singleton.
 #include "../../../include/cute/target.h"
 
 int ncg_x86_encode(NcgBuf *b, const NcgInst *ins);
