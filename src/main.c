@@ -1,10 +1,8 @@
 //main.c
 
-//
-// Role: compiler driver.
-// Parses flags, runs frontend+IR, then native codegen (default) or legacy -nasm.
-//
-// expose POSIX under -std=c11
+//role: compiler driver.
+//parses flags, runs frontend+IR, then native codegen only.
+//expose POSIX under -std=c11
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
 #endif
@@ -343,7 +341,7 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
     path_dirname(from_file, dir, sizeof dir);
 
 
-    //Snapshot import nodes first - prepend_decl shifts indices.
+    //snapshot import nodes first - prepend_decl shifts indices.
 
     AstNode *import_nodes[512];
     int n_imports = 0;
@@ -365,18 +363,25 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
         strip_quotes(rel);
 
 
-        if (!strchr(rel, '.') && !strchr(rel, '/')) {
-            size_t L = strlen(rel);
-            if (L + 5 < sizeof rel) {
-                strcat(rel, ".rmx");
-            }
-        }
+        //bare name: try .rmh then .rmx (include headers and modules)
+        int bare = (!strchr(rel, '.') && !strchr(rel, '/'));
 
 
         
         char candidates[64][1024];
         int nc = 0;
         path_join(candidates[nc++], sizeof candidates[0], dir, rel);
+        if (bare && nc < 56) {
+            char h[600], x[600];
+            snprintf(h, sizeof h, "%s.rmh", rel);
+            snprintf(x, sizeof x, "%s.rmx", rel);
+            path_join(candidates[nc++], sizeof candidates[0], dir, h);
+            path_join(candidates[nc++], sizeof candidates[0], dir, x);
+            snprintf(candidates[nc++], sizeof candidates[0], "%s", h);
+            snprintf(candidates[nc++], sizeof candidates[0], "%s", x);
+            path_join(candidates[nc++], sizeof candidates[0], "lib", h);
+            path_join(candidates[nc++], sizeof candidates[0], "lib", x);
+        }
         {
             const char *rpath = getenv("RMOX_PATH");
             if (rpath && rpath[0]) {
@@ -400,10 +405,8 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
             snprintf(libdir, sizeof libdir, "%s/lib", dir);
             path_join(candidates[nc++], sizeof candidates[0], libdir, rel);
         }
-        //
-        // package paths: deps/ next to the importer and cwd.
-        // import "util" tries deps/util.rmx, deps/util/src/main.rmx, etc.
-        //
+        //package paths: deps/ next to the importer and cwd.
+        //import "util" tries deps/util.rmx, deps/util/src/main.rmx, etc.
         path_join(candidates[nc++], sizeof candidates[0], "deps", rel);
         {
             char depdir[600];
@@ -411,7 +414,7 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
             path_join(candidates[nc++], sizeof candidates[0], depdir, rel);
         }
         {
-            // strip .rmx for package-dir layout
+            //strip .rmx for package-dir layout
             char base[512];
             snprintf(base, sizeof base, "%s", rel);
             char *dot = strrchr(base, '.');
@@ -423,9 +426,15 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
             if (nc < 60) snprintf(candidates[nc++], sizeof candidates[0], "%s", pkg);
             snprintf(pkg, sizeof pkg, "deps/%s/%s.rmx", base, base);
             if (nc < 60) snprintf(candidates[nc++], sizeof candidates[0], "%s", pkg);
+            snprintf(pkg, sizeof pkg, "deps/%s/%s.rmh", base, base);
+            if (nc < 60) snprintf(candidates[nc++], sizeof candidates[0], "%s", pkg);
+            snprintf(pkg, sizeof pkg, "lib/%s.rmh", base);
+            if (nc < 60) snprintf(candidates[nc++], sizeof candidates[0], "%s", pkg);
+            snprintf(pkg, sizeof pkg, "%s/lib/%s.rmh", dir, base);
+            if (nc < 60) snprintf(candidates[nc++], sizeof candidates[0], "%s", pkg);
         }
         {
-            // RMOX_DEPS=path:path like RMOX_PATH
+            //rMOX_DEPS=path:path like RMOX_PATH
             const char *dpath = getenv("RMOX_DEPS");
             if (dpath && dpath[0]) {
                 char buf[2048];
@@ -440,9 +449,7 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
                 }
             }
         }
-        //
-        // Paths listed in local rmox.toml [deps] path = "..."
-        //
+        //paths listed in local rmox.toml [deps] path = "..."
         {
             FILE *tf = fopen("rmox.toml", "r");
             if (!tf) {
@@ -552,9 +559,7 @@ static const char *find_native_rt(const char *argv0) {
     for (int i = 0; rel[i]; i++) {
         if (access(rel[i], R_OK) == 0) return rel[i];
     }
-    //
-    // Search next to the rmoxc binary: <bindir>/../src/backend/cute/runtime/rmox_rt.c
-    //
+    //search next to the rmoxc binary: <bindir>/../src/backend/cute/runtime/rmox_rt.c
     if (argv0) {
         char dir[512];
         snprintf(dir, sizeof dir, "%s", argv0);
@@ -591,7 +596,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "-run") == 0) {
             do_run = 1;
         } else if (strcmp(argv[i], "-native") == 0) {
-            // always on; kept for old scripts
+            //always on; kept for old scripts
         } else if (strcmp(argv[i], "-nasm") == 0) {
             fprintf(stderr, "rmoxc: -nasm backend was removed; native codegen is the only backend\n");
             return 1;
@@ -657,32 +662,30 @@ int main(int argc, char **argv) {
 
     AstNode *program = parse_program(&c);
     if (!program || c.had_error) {
-        fprintf(stderr, "rmoxc: parse failed\n");
+        fprintf(stderr, "rmoxc: parse failed (%d error(s))\n", c.error_count);
         free(source);
         return 1;
     }
 
-    if (!resolve_imports_in(&c, program, input)) {
-        fprintf(stderr, "rmoxc: import resolution failed\n");
+    if (!resolve_imports_in(&c, program, input) || c.had_error) {
+        fprintf(stderr, "rmoxc: import resolution failed (%d error(s))\n", c.error_count);
         free(source);
         return 1;
     }
 
-    if (!check_names(&c, program)) {
-        fprintf(stderr, "rmoxc: name check failed\n");
+    if (!check_names(&c, program) || c.had_error) {
+        fprintf(stderr, "rmoxc: name check failed (%d error(s))\n", c.error_count);
         free(source);
         return 1;
     }
 
-    if (!semantic_analyze(&c, program)) {
-        fprintf(stderr, "rmoxc: semantic analysis failed\n");
+    if (!semantic_analyze(&c, program) || c.had_error) {
+        fprintf(stderr, "rmoxc: semantic analysis failed (%d error(s))\n", c.error_count);
         free(source);
         return 1;
     }
 
-    //
-    // Native codegen only (NASM backend removed).
-    //
+    //native codegen only (NASM backend removed).
     if (strcmp(target_name, "aarch64") == 0)
         ncg_target_set(ncg_target_aarch64());
     else
@@ -696,6 +699,7 @@ int main(int argc, char **argv) {
 
     extern bool ncg_compile_to_obj(Compiler *c, AstNode *program, const char *obj_path);
     if (!ncg_compile_to_obj(&c, program, obj_path)) {
+        fprintf(stderr, "rmoxc: native codegen failed for '%s'\n", input);
         free(source);
         return 1;
     }
@@ -722,12 +726,28 @@ int main(int argc, char **argv) {
                          "src/backend/cute/runtime/gc_bundle.c");
             }
         }
+        if (access(rt, R_OK) != 0) {
+            fprintf(stderr, "rmoxc: runtime not found: %s\n"
+                            "  set RMOX_RT to src/backend/cute/runtime/rmox_rt.c\n", rt);
+            free(source);
+            return 1;
+        }
+        if (access(gcpath, R_OK) != 0) {
+            fprintf(stderr, "rmoxc: gc runtime not found: %s\n", gcpath);
+            free(source);
+            return 1;
+        }
+        if (access(obj_path, R_OK) != 0) {
+            fprintf(stderr, "rmoxc: object missing after codegen: %s\n", obj_path);
+            free(source);
+            return 1;
+        }
         snprintf(cmd, sizeof cmd,
                  "gcc -no-pie -O0 -o '%s' '%s' '%s' '%s'",
                  output, obj_path, rt, gcpath);
         int st = system(cmd);
         if (st != 0) {
-            fprintf(stderr, "rmoxc: link failed for %s\n", obj_path);
+            fprintf(stderr, "rmoxc: link failed (exit %d)\n  cmd: %s\n", st, cmd);
             free(source);
             return 1;
         }
