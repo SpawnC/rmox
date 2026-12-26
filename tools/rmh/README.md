@@ -10,7 +10,7 @@ cp tools/rmh/rmh.sh /usr/local/bin/rmh
 
 Finds `rmoxc` via `PATH`, `./rmoxc`, `./build/rmoxc`, or `RMOXC=`.
 
-For `-native` outside the repo tree set:
+If `rmoxc` cannot find the runtime outside the tree:
 
 ```bash
 export RMOX_RT=/path/to/rmox/src/backend/cute/runtime/rmox_rt.c
