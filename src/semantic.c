@@ -1,10 +1,8 @@
 //semantic.c
 
-//
-// Role: types, symbols, and name resolution.
-// Builds the symbol table, checks call arity/types, GC function policy,
-// and rejects moral-error identifiers such as NULL.
-//
+//role: types, symbols, and name resolution.
+//builds the symbol table, checks call arity/types, GC function policy,
+//and rejects moral-error identifiers such as NULL.
 #include "compiler.h"
 
 
@@ -68,7 +66,7 @@ bool type_equal(Type *a, Type *b) {
     }
 }
 
-//Assignment compatibility: func decays to matching func ptr; any/voidptr <-> any ptr
+//assignment compatibility: func decays to matching func ptr; any/voidptr <-> any ptr
 static int type_assignable(Type *dst, Type *src) {
     if (!dst || !src) return 0;
     if (type_equal(dst, src)) return 1;
@@ -242,6 +240,19 @@ static Symbol *symtab_insert(Compiler *c, SymbolTable *st, const char *name,
 
     for (Symbol *s = st->buckets[h]; s; s = s->next) {
         if (strcmp(s->name, name) == 0 && s->scope_depth == st->depth) {
+            //allow .rmh prototype then real definition (or reverse order)
+            if (kind == SYM_FUNC && s->kind == SYM_FUNC && s->node && node &&
+                s->node->kind == AST_FUNC_DECL && node->kind == AST_FUNC_DECL) {
+                int old_body = s->node->as.func.body != NULL;
+                int new_body = node->as.func.body != NULL;
+                if (old_body != new_body) {
+                    if (new_body) {
+                        s->node = node;
+                        s->type = type;
+                    }
+                    return s;
+                }
+            }
             error_at_node(c, node, "redefinition of '%s'", name);
             return NULL;
         }
@@ -426,7 +437,7 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                 return node->type;
             }
 
-            // managed strings: string + string -> string (concat)
+            //managed strings: string + string -> string (concat)
             if (node->as.binary.op == TOK_PLUS &&
                 lt && rt && lt->kind == TYPE_STRING && rt->kind == TYPE_STRING) {
                 node->type = type_new(TYPE_STRING);
@@ -718,9 +729,7 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
     }
 }
 
-//
 //a bare identifier in type position is parsed as a struct name, so make sure it exists.
-//
 static const AstNode *top_level;
 
 static int declared_at_top(const char *name) {
@@ -753,6 +762,17 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
         case AST_CONST_DECL: {
             Type *ty = node->as.var_decl.decl_type;
             check_type_name(c, node, ty);
+
+            //array must have a positive fixed size
+            if (ty && ty->kind == TYPE_ARRAY) {
+                if (ty->array_size < 0) {
+                    diag_error(c, node, "r2",
+                        "array type needs a fixed size, e.g. array int [4]");
+                } else if (ty->array_size == 0) {
+                    diag_error(c, node, "r2",
+                        "array size must be greater than 0");
+                }
+            }
 
             if (ty && ty->kind == TYPE_STRUCT && ty->name) {
                 Symbol *st = symtab_lookup(&c->symbols, ty->name);
@@ -822,17 +842,33 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                         //may already be registered in pass 1
             Symbol *existing = node->as.func.name
                 ? symtab_lookup(&c->symbols, node->as.func.name) : NULL;
-            if (!existing || existing->kind != SYM_FUNC)
+            if (!existing || existing->kind != SYM_FUNC) {
                 symtab_insert(c, &c->symbols, node->as.func.name, SYM_FUNC, ft, node);
-            else
+            } else if (existing->node && existing->node->kind == AST_FUNC_DECL &&
+                       !existing->node->as.func.body && node->as.func.body) {
+                //prototype from .rmh, now the real definition
+                existing->node = node;
+                existing->type = ft;
+            } else if (existing->node && existing->node->kind == AST_FUNC_DECL &&
+                       existing->node->as.func.body && !node->as.func.body) {
+                //definition already seen; keep prototype as no-op
                 ft = existing->type ? existing->type : ft;
+            } else if (existing->node && existing->node != node &&
+                       existing->node->as.func.body && node->as.func.body) {
+                diag_error(c, node, "r3", "redefinition of '%s'",
+                           node->as.func.name ? node->as.func.name : "?");
+            } else {
+                ft = existing->type ? existing->type : ft;
+            }
 
             symtab_push(&c->symbols);
             fn_names_n = 0;
             loop_depth = switch_depth = 0;
             resolve_type(c, ft->return_type);
+            check_type_name(c, node, ft->return_type);
             for (int i = 0; i < node->as.func.param_count; i++) {
                 resolve_type(c, node->as.func.param_types[i]);
+                check_type_name(c, node, node->as.func.param_types[i]);
                 (void)unique_local(node->as.func.param_names[i]);
                 symtab_insert(c, &c->symbols,
                               node->as.func.param_names[i],
@@ -845,12 +881,15 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             c->current_tier = node->as.func.tier;
             g_in_gc_func = node->as.func.is_gc ? 1 : 0;
             c->current_func_return = ft->return_type;
-            analyze_stmt(c, node->as.func.body);
-            if (ft->return_type && ft->return_type->kind != TYPE_VOID &&
-                node->as.func.body && !body_has_return(node->as.func.body)) {
-                diag_error(c, node, "r3",
-                    "non-void function '%s' may not return a value",
-                    node->as.func.name ? node->as.func.name : "?");
+            //body may be null for .rmh prototypes
+            if (node->as.func.body) {
+                analyze_stmt(c, node->as.func.body);
+                if (ft->return_type && ft->return_type->kind != TYPE_VOID &&
+                    !body_has_return(node->as.func.body)) {
+                    diag_error(c, node, "r3",
+                        "non-void function '%s' may not return a value",
+                        node->as.func.name ? node->as.func.name : "?");
+                }
             }
             c->current_func_return = NULL;
             c->current_tier = saved_tier;
@@ -987,6 +1026,7 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                         t->fields[i].type = src->type ? src->type : type_new(TYPE_INT);
                         t->fields[i].offset = offset;
                         resolve_type(c, t->fields[i].type);
+                        check_type_name(c, node, t->fields[i].type);
                         if (t->fields[i].type->kind == TYPE_ARRAY)
                             diag_error(c, node, "r3", "array fields in structs are not supported yet");
 
@@ -1219,4 +1259,4 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
     }
 
     return c->error_count == 0;
-} 
+}
