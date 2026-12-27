@@ -1,10 +1,8 @@
 //lower.c
 
-//
-// Role: IR function to NcgInst sequence (native lowering).
-// Stack homes [rbp-8*(v+1)], SysV calls, generators, floats, bounds.
-//
-// expose POSIX under -std=c11
+//role: IR function to NcgInst sequence (native lowering).
+//stack homes [rbp-8*(v+1)], SysV calls, generators, floats, bounds.
+//expose POSIX under -std=c11
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
 #endif
@@ -20,9 +18,7 @@
 #include "../../include/cute/target.h"
 #include "../../include/cute/regalloc.h"
 
-//
-// Target role registers - do not hard-code RAX/RBP in new code.
-//
+//target role registers - do not hard-code RAX/RBP in new code.
 static NcgReg tr_ret(void) { return ncg_target_current()->r_ret; }
 static NcgReg tr_s0(void) { return ncg_target_current()->r_scratch0; }
 static NcgReg tr_s1(void) { return ncg_target_current()->r_scratch1; }
@@ -103,18 +99,16 @@ static char *ncg_unescape(const char *s) {
     return out;
 }
 
-//
-// Stack home for virtual register v matches the NASM backend:
-//   [rbp - 8*(v+1)]
-// Using the vreg id as the slot index keeps arrays contiguous.
-//
+//stack home for virtual register v:
+//[rbp - 8*(v+1)]
+//using the vreg id as the slot index keeps arrays contiguous.
 static int32_t vreg_home(int vreg) {
     return -8 * (vreg + 1);
 }
 
 static int32_t spill_disp(NcgLowerResult *r, int spill_idx) {
     (void)r;
-    // spill_idx is treated as a vreg id after regalloc rewrite below
+    //spill_idx is treated as a vreg id after regalloc rewrite below
     return vreg_home(spill_idx);
 }
 
@@ -128,7 +122,7 @@ static NcgReg vreg_reg(NcgLowerResult *r, int v) {
 
 static int vreg_spill(NcgLowerResult *r, int v) {
     (void)r;
-    // home is keyed by vreg id, not by spill order
+    //home is keyed by vreg id, not by spill order
     return v;
 }
 
@@ -168,9 +162,7 @@ static void emit_store_vreg(NcgLowerResult *r, int vreg, NcgReg src) {
     ncg_lower_push(r, i);
 }
 
-//
 //every vreg has a stack home. phys registers are assigned only with RMOX_RA=1.
-//
 static int ncg_regalloc(NcgLowerResult *r, const IrFunc *fn) {
     NcgRegAllocResult ra;
     if (ncg_regalloc_for_target(fn, &ra) != 0) return -1;
@@ -207,11 +199,9 @@ static void emit_epilogue(NcgLowerResult *r) {
     ncg_lower_push(r, ncg_inst_ret());
 }
 
-//
 //direct and indirect calls share argument setup.
 //stack args go into one 16 aligned block, because aarch64 faults on any
 //sp relative access while sp is misaligned.
-//
 static void emit_call(NcgLowerResult *r, const IrFunc *fn, int idx) {
     const IrInst *in = &fn->insts[idx];
     int arg_v[NCG_MAX_CALL_ARGS];
@@ -335,7 +325,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     if (ncg_regalloc(out, fn) != 0) return -1;
     out->frame_slots = out->n_vregs > 0 ? out->n_vregs : 1;
 
-    // callee-save from target; only those used by RA assignment
+    //callee-save from target; only those used by RA assignment
     int save_mask = 0;
     int ncal = tr_callee_n();
     if (ncal > 12) ncal = 12;
@@ -355,11 +345,9 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     {
         int64_t bytes = (int64_t)(out->frame_slots + nsav) * 8;
         int is_a64 = ncg_target_is_aarch64(ncg_target_current());
-        //
-        // x86: push rbp is 8 bytes -> SP misaligned; round frame to 16.
-        // a64: push saves fp+lr (16 bytes) -> SP stays aligned; still
-        //      keep frame multiple of 16 (AAPCS64).
-        //
+        //x86: push rbp is 8 bytes -> SP misaligned; round frame to 16.
+        //a64: push saves fp+lr (16 bytes) -> SP stays aligned; still
+        //keep frame multiple of 16 (AAPCS64).
         if (bytes % 16 != 0) bytes = (bytes + 15) & ~15;
         if (!is_a64 && bytes < 16) bytes = 16;
         if (is_a64 && bytes < 0) bytes = 0;
@@ -379,10 +367,8 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
     }
 
     
-    //
-    // Incoming args: first call_arg_regs in registers, rest on stack
-    // at [fp+16 + 8*k] (after saved fp[/lr] pair on both targets).
-    //
+    //incoming args: first call_arg_regs in registers, rest on stack
+    //at [fp+16 + 8*k] (after saved fp[/lr] pair on both targets).
     {
         int nreg = ncg_target_current()->call_arg_regs;
         if (nreg < 0) nreg = 0;
@@ -403,9 +389,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
             emit_store_vreg(out, i, tr_ret());
         }
     }
-    //
-    // gc functions: enter policy, root frame, conservative stack scan [sp, fp)
-    //
+    //gc functions: enter policy, root frame, conservative stack scan [sp, fp)
     if (fn->is_gc) {
         NcgInst call; memset(&call, 0, sizeof(call));
         call.op = NCG_OP_CALL_REL;
@@ -440,9 +424,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
         }
     }
 
-    //
-    // Generator resume (after label_map so jump targets are valid ncg labels).
-    //
+    //generator resume (after label_map so jump targets are valid ncg labels).
     if (fn->is_gen && fn->name) {
         char stname[128], svname[128];
         snprintf(stname, sizeof stname, "gen_%s_state", fn->name);
@@ -497,9 +479,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
         switch (in->op) {
             case IR_NOP:
             case IR_COMMENT: {
-                //
-                // Struct multi-field ABI helpers (see emit.c)
-                //
+                //struct multi-field abi helpers
                 if (in->name && strcmp(in->name, "__capture_rdx") == 0) {
                     emit_store_vreg(out, in->dst, tr_ret_hi());
                 } else if (in->name && strcmp(in->name, "__load_sret") == 0) {
@@ -539,27 +519,23 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                         ncg_lower_push(out, st);
                     }
                 } else if (in->name && in->name[0] == '!') {
-                    //
-                    // Inline asm from AST_ASM (text after leading '!').
-                    // Restricted dialect - see asm_native.c.
-                    //
+                    //inline asm from AST_ASM (text after leading '!').
+                    //restricted dialect - see asm_native.c.
                     char err[256];
                     if (!ncg_target_is_x86_64(ncg_target_current())) {
                         fprintf(stderr, "rmoxc: inline asm is x86_64 only, function %s\n",
                                 fn->name ? fn->name : "?");
                         out->error = 1;
                     } else if (ncg_inline_asm_lower(out, in->name + 1, err, (int)sizeof err) != 0) {
-                        fprintf(stderr, "rmoxc: -native inline asm: %s\n", err);
+                        fprintf(stderr, "rmoxc: inline asm: %s\n", err);
                         out->error = 1;
                     }
                 }
                 break;
             }
             case IR_YIELD: {
-                //
-                // Save all vregs into gen_<fn>_save, set gen_<fn>_state = resume index,
-                // return yielded value in RAX.
-                //
+                //save all vregs into gen_<fn>_save, set gen_<fn>_state = resume index,
+                //return yielded value in RAX.
                 int resume = (int)in->imm;
                 int yidx = 0;
                 for (int yi = 0; yi < fn->yield_count; yi++) {
@@ -638,9 +614,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 emit_unop(out, NCG_OP_NOT, in->dst, in->a);
                 break;
             case IR_NOT: {
-                //
-                // Logical not: x == 0 ? 1 : 0
-                //
+                //logical not: x == 0 ? 1 : 0
                 emit_load_vreg(out, tr_ret(), in->a);
                 {
                     NcgInst te; memset(&te, 0, sizeof(te));
@@ -686,11 +660,9 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             case IR_DIV:
             case IR_MOD: {
-                //
-                // Divide / modulo - target specific.
-                // x86_64: CQO + IDIV (quot RAX, rem RDX)
-                // aarch64: SDIV; mod via quot*divisor subtracted from dividend
-                //
+                //divide / modulo - target specific.
+                //x86_64: CQO + IDIV (quot RAX, rem RDX)
+                //aarch64: SDIV; mod via quot*divisor subtracted from dividend
                 emit_load_vreg(out, tr_ret(), in->a);
                 emit_load_vreg(out, tr_s1(), in->b);
                 {
@@ -807,13 +779,11 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             }
             case IR_RET:
-                //
-                // Return path:
-                // 1) optional gen state clear
-                // 2) stash return vreg into ret reg (RAX/x0) and optional hi
-                // 3) restore callee-saves (must not clobber ret reg)
-                // 4) tear frame and RET
-                //
+                //return path:
+                //1) optional gen state clear
+                //2) stash return vreg into ret reg (RAX/x0) and optional hi
+                //3) restore callee-saves (must not clobber ret reg)
+                //4) tear frame and RET
                 if (fn->is_gc) {
                     NcgInst gl; memset(&gl, 0, sizeof(gl));
                     gl.op = NCG_OP_CALL_REL;
@@ -837,7 +807,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     st.op = NCG_OP_MOV_MR; st.src = tr_ret(); st.base = tr_s1(); st.disp = 0;
                     ncg_lower_push(out, st);
                 }
-                // load return value into ABI return register first
+                //load return value into ABI return register first
                 if (in->a >= 0)
                     emit_load_vreg(out, tr_ret(), in->a);
                 else
@@ -852,20 +822,16 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             case IR_LOAD:
                 if (in->b > 0) {
-                    //
-                    // Array element load.
-                    // in->a = index vreg, in->b = length, in->imm = base vreg
-                    // Element i lives at [rbp - 8*(base - i + 1)] in emit;
-                    // with upward indexing from base slot: home(base) + i*8
-                    // only if a[0] is at base and a[i] at base-i in vreg space.
-                    // emit does: lea rbx, [rbp+slot(base)]; add rbx, index*8
-                    //
+                    //array element load.
+                    //in->a = index vreg, in->b = length, in->imm = base vreg
+                    //element i lives at [rbp - 8*(base - i + 1)] in emit;
+                    //with upward indexing from base slot: home(base) + i*8
+                    //only if a[0] is at base and a[i] at base-i in vreg space.
+                    //emit does: lea rbx, [rbp+slot(base)]; add rbx, index*8
                     int base = (int)in->imm;
                     int alen = in->b;
                     emit_load_vreg(out, tr_ret(), in->a);
-                    //
-                    // Bounds: 0 <= index < length, else __rmox_bounds
-                    //
+                    //bounds: 0 <= index < length, else __rmox_bounds
                     {
                         NcgInst cmp; memset(&cmp,0,sizeof(cmp));
                         cmp.op = NCG_OP_CMP_RI; cmp.dst = tr_ret(); cmp.imm = alen;
@@ -874,7 +840,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     int lab_ok = ++out->max_label;
                     int lab_bad = ++out->max_label;
                     ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JB_REL, .label_id = lab_ok });
-                    // also reject negative via signed check path: jae covers unsigned >= len
+                    //also reject negative via signed check path: jae covers unsigned >= len
                     ncg_lower_push(out, ncg_inst_label(lab_bad));
                     {
                         NcgInst call; memset(&call,0,sizeof(call));
@@ -937,9 +903,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     int base = (int)in->imm;
                     int alen = (in->name && in->name[0]) ? atoi(in->name) : 0;
                     emit_load_vreg(out, tr_ret(), in->a);
-                    //
-                    // Array store bounds: same as IR_LOAD (0 <= idx < alen).
-                    //
+                    //array store bounds: same as IR_LOAD (0 <= idx < alen).
                     if (alen > 0) {
                         NcgInst cmp; memset(&cmp,0,sizeof(cmp));
                         cmp.op = NCG_OP_CMP_RI; cmp.dst = tr_ret(); cmp.imm = alen;
@@ -980,9 +944,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 }
                 break;
             case IR_LEA_LOCAL: {
-                //
-                // Address of a local slot. Always [rbp - 8*(v+1)].
-                //
+                //address of a local slot. Always [rbp - 8*(v+1)].
                 int v = in->a >= 0 ? in->a : in->dst;
                 NcgInst lea;
                 memset(&lea, 0, sizeof(lea));
@@ -1094,16 +1056,12 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     ncg_lower_push(out, u);
                 }
                 {
-                    //
-                    // ucomiss: unordered sets PF. Equality needs ZF=1 and PF=0.
-                    // We emit: for EQ, jump if neither (jp -> false path).
-                    //
+                    //ucomiss: unordered sets PF. Equality needs ZF=1 and PF=0.
+                    //we emit: for EQ, jump if neither (jp -> false path).
                     int lab_t = ++out->max_label, lab_d = ++out->max_label;
                     int lab_u = ++out->max_label;
-                    //
-                    // Unordered (NaN): PF=1. Always branch away before JB/JBE
-                    // which would otherwise treat CF=1 as "less".
-                    //
+                    //unordered (NaN): PF=1. Always branch away before JB/JBE
+                    //which would otherwise treat CF=1 as "less".
                     {
                         NcgInst jp; memset(&jp,0,sizeof(jp));
                         jp.op = NCG_OP_JP_REL; jp.label_id = lab_u;
@@ -1120,7 +1078,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                         ncg_lower_push(out, j);
                     }
                     if (in->op == IR_FCMPNE) {
-                        // fall-through means equal: false. NE is true on unordered
+                        //fall-through means equal: false. NE is true on unordered
                         ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_u));
@@ -1139,7 +1097,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                         ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 1));
                         ncg_lower_push(out, ncg_inst_label(lab_d));
                     } else {
-                        // ordered compares: unordered -> false
+                        //ordered compares: unordered -> false
                         ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
                         ncg_lower_push(out, ncg_inst_jmp(lab_d));
                         ncg_lower_push(out, ncg_inst_label(lab_u));
@@ -1223,6 +1181,38 @@ int ncg_lower_module_to_object(Compiler *c, const IrModule *mod, NcgObject *obj)
         NcgExtList exts;
         size_t *loffs = NULL;
         int nlab = 0;
+        //pre-declare generator BSS so relocs bind to real symbols, not UND
+        int needs_gen = fn->is_gen;
+        if (!needs_gen && fn->name) {
+            for (int ii = 0; ii < lr.inst_count; ii++)
+                if (lr.insts[ii].op == NCG_OP_COMMENT && lr.insts[ii].sym &&
+                    strstr(lr.insts[ii].sym, "yield")) { needs_gen = 1; break; }
+            //also if lower emitted gen_ symbols in LEA/MOV
+            for (int ii = 0; ii < lr.inst_count; ii++) {
+                const char *s = lr.insts[ii].sym;
+                if (s && strncmp(s, "gen_", 4) == 0) { needs_gen = 1; break; }
+            }
+        }
+        if (needs_gen && fn->name) {
+            char stname[128], svname[128];
+            snprintf(stname, sizeof stname, "gen_%s_state", fn->name);
+            snprintf(svname, sizeof svname, "gen_%s_save", fn->name);
+            size_t bss = obj->sections[NCG_SEC_BSS].buf.len;
+            {
+                char z[8] = {0};
+                ncg_buf_bytes(&obj->sections[NCG_SEC_BSS].buf, z, 8);
+            }
+            ncg_object_add_symbol(obj, stname, NCG_SYM_GLOBAL, NCG_SEC_BSS, bss, 8);
+            bss = obj->sections[NCG_SEC_BSS].buf.len;
+            size_t save_bytes = (size_t)(fn->n_vregs > 0 ? fn->n_vregs : 1) * 8;
+            if (save_bytes < 8) save_bytes = 8;
+            {
+                char *z = (char *)calloc(1, save_bytes);
+                ncg_buf_bytes(&obj->sections[NCG_SEC_BSS].buf, z, save_bytes);
+                free(z);
+            }
+            ncg_object_add_symbol(obj, svname, NCG_SYM_GLOBAL, NCG_SEC_BSS, bss, save_bytes);
+        }
         if (ncg_codegen_emit_buf(&ctx, lr.insts, lr.inst_count, &buf, &patches, &exts, &loffs, &nlab) != 0) {
             ncg_buf_free(&buf);
             ncg_lower_result_free(&lr);
@@ -1230,7 +1220,7 @@ int ncg_lower_module_to_object(Compiler *c, const IrModule *mod, NcgObject *obj)
             return -1;
         }
         //rodata strings for this function
-// string symbols emitted once below
+//string symbols emitted once below
                 for (int si = 0; si < lr.str_ref_count; si++) {
             size_t roff = obj->sections[NCG_SEC_RODATA].buf.len;
             const char *bytes = lr.str_refs[si].bytes ? lr.str_refs[si].bytes : "";
@@ -1252,32 +1242,6 @@ int ncg_lower_module_to_object(Compiler *c, const IrModule *mod, NcgObject *obj)
         if (fn->name)
             ncg_object_add_symbol(obj, fn->name, NCG_SYM_GLOBAL, NCG_SEC_TEXT, start, buf.len);
 
-        if (fn->is_gen && fn->name) {
-            //
-            // gen_<name>_state: qword
-            // gen_<name>_save: n_vregs qwords
-            //
-            char stname[128], svname[128];
-            snprintf(stname, sizeof stname, "gen_%s_state", fn->name);
-            snprintf(svname, sizeof svname, "gen_%s_save", fn->name);
-            size_t bss = obj->sections[NCG_SEC_BSS].buf.len;
-            // grow BSS size (NOBITS; content zeros at load)
-            {
-                size_t need = 8;
-                char *z = (char *)calloc(1, need);
-                ncg_buf_bytes(&obj->sections[NCG_SEC_BSS].buf, z, need);
-                free(z);
-            }
-            ncg_object_add_symbol(obj, stname, NCG_SYM_GLOBAL, NCG_SEC_BSS, bss, 8);
-            bss = obj->sections[NCG_SEC_BSS].buf.len;
-            size_t save_bytes = (size_t)(lr.n_vregs > 0 ? lr.n_vregs : 1) * 8;
-            {
-                char *z = (char *)calloc(1, save_bytes);
-                ncg_buf_bytes(&obj->sections[NCG_SEC_BSS].buf, z, save_bytes);
-                free(z);
-            }
-            ncg_object_add_symbol(obj, svname, NCG_SYM_GLOBAL, NCG_SEC_BSS, bss, save_bytes);
-        }
         for (int ei = 0; ei < exts.count; ei++) {
             int si = -1;
             for (int s = 0; s < obj->symbol_count; s++) {
@@ -1299,7 +1263,7 @@ int ncg_lower_module_to_object(Compiler *c, const IrModule *mod, NcgObject *obj)
                 rtype = 2;
                 addend = -4;
             } else if (is_a64 && si >= 0 && obj->symbols[si].sec == NCG_SEC_RODATA) {
-                // string without kind should not happen; keep CALL26 unsafe - prefer ADRP kinds
+                //string without kind should not happen; keep CALL26 unsafe - prefer ADRP kinds
                 rtype = 275;
                 addend = 0;
             }
