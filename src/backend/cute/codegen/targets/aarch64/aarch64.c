@@ -1,7 +1,5 @@
 //aarch64.c
-//
-// Target glue / metadata for AArch64.
-//
+//target glue / metadata for AArch64.
 #include "../../../include/cute/target.h"
 
 const NcgTarget *ncg_target_aarch64(void);
@@ -27,7 +25,7 @@ int ncg_a64_elf_data(void) {
 }
 
 int ncg_a64_default_code_model(void) {
-    // small
+    //small
     return 0;
 }
 
