@@ -1,7 +1,5 @@
 //calling_convention.c
-//
-// Map logical arg index -> physical register or stack for AAPCS64.
-//
+//map logical arg index -> physical register or stack for AAPCS64.
 #include "../../../include/cute/target.h"
 #include "../../../include/cute/machine.h"
 
@@ -16,13 +14,11 @@ int ncg_a64_cc_arg_is_stack(int i) {
 
 int ncg_a64_cc_n_reg_args(void) { return 8; }
 
-//
-// Caller-saved (temp) set used across calls: x0-x18 except we treat
-// x9-x15 as usable scratch. Callee must preserve x19-x28, fp, lr.
-//
+//caller-saved (temp) set used across calls: x0-x18 except we treat
+//x9-x15 as usable scratch. Callee must preserve x19-x28, fp, lr.
 int ncg_a64_cc_clobbered_by_call(int phys) {
     if (phys < 0 || phys > 18) return 0;
-    // x0-x18 caller-saved under AAPCS64
+    //x0-x18 caller-saved under AAPCS64
     return 1;
 }
 
