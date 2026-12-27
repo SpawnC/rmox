@@ -1,7 +1,5 @@
 //encoding.c
-//
-// AArch64 bit-field helpers used by encode.c
-//
+//aArch64 bit-field helpers used by encode.c
 #include "../../../include/cute/machine.h"
 #include <stdint.h>
 
@@ -34,7 +32,7 @@ uint32_t ncg_a64_pack_movk(int rd, uint16_t imm, int hw) {
 }
 
 uint32_t ncg_a64_pack_ldr_uoff(int rt, int rn, uint32_t imm12) {
-    // LDR Xt, [Xn, #imm12*8]
+    //lDR Xt, [Xn, #imm12*8]
     return 0xF9400000u | ((imm12 & 0xfffu) << 10) |
            ((uint32_t)rn << 5) | (uint32_t)rt;
 }
@@ -58,7 +56,7 @@ int ncg_a64_imm12_ok(uint32_t imm) {
 }
 
 int ncg_a64_imm26_ok(int64_t byte_off) {
-    // B/BL: imm26 is instruction count (byte_off / 4), signed 26-bit
+    //b/BL: imm26 is instruction count (byte_off / 4), signed 26-bit
     int64_t imm = byte_off / 4;
     return imm >= -(1 << 25) && imm < (1 << 25);
 }
