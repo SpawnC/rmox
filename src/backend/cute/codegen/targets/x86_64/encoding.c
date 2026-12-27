@@ -1,7 +1,5 @@
 //encoding.c
-//
-// Shared x86-64 bit packing helpers used by encode.c
-//
+//shared x86-64 bit packing helpers used by encode.c
 #include "../../../include/cute/machine.h"
 #include <stdint.h>
 
@@ -45,15 +43,15 @@ int ncg_x64_imm_is_i32(int64_t v) {
     return v >= (int64_t)(-2147483647 - 1) && v <= 2147483647;
 }
 
-// emit ModRM + optional SIB + disp for [base + disp]
-// returns 0 on success
+//emit ModRM + optional SIB + disp for [base + disp]
+//returns 0 on success
 int ncg_x64_emit_mem(NcgBuf *b, int reg_field, int base_reg, int32_t disp) {
     int br = base_reg & 7;
     int ext_b = (base_reg >> 3) & 1;
     int ext_r = (reg_field >> 3) & 1;
     ncg_x64_emit_rex(b, 1, ext_r, 0, ext_b);
     if (disp == 0 && br != 5) {
-        // mod=00, no disp (except rbp)
+        //mod=00, no disp (except rbp)
         ncg_x64_emit_modrm(b, 0, reg_field & 7, br);
         if (br == 4) ncg_x64_emit_sib(b, 0, 4, 4); // rsp needs SIB
         return 0;
