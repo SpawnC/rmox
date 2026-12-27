@@ -1,8 +1,6 @@
 //dead_code.c
-//
-// Drop labels that nothing branches to and consecutive pure nops.
-// Full DCE on SSA would need liveness; this is a conservative local pass.
-//
+//drop labels that nothing branches to and consecutive pure nops.
+//full DCE on SSA would need liveness; this is a conservative local pass.
 #include "../../include/cute/machine.h"
 #include <stdlib.h>
 #include <string.h>
@@ -42,13 +40,13 @@ int ncg_dce_run(NcgInst *insts, int n) {
             insts[i].label_id < nlab)
             used[insts[i].label_id] = 1;
     }
-    // entry and fall-through: keep label 0-ish always if present
+    //entry and fall-through: keep label 0-ish always if present
     int w = 0;
     for (int i = 0; i < n; i++) {
         if (insts[i].op == NCG_OP_LABEL) {
             int id = insts[i].label_id;
             if (id >= 0 && id < nlab && !used[id]) {
-                // keep if next is also label? drop unused
+                //keep if next is also label? drop unused
                 continue;
             }
         }
@@ -58,4 +56,4 @@ int ncg_dce_run(NcgInst *insts, int n) {
     }
     free(used);
     return w;
-} 
+}
