@@ -1,7 +1,5 @@
 //x86_64.c
-//
-// Target glue / metadata for x86_64.
-//
+//target glue / metadata for x86_64.
 #include "../../../include/cute/target.h"
 
 const NcgTarget *ncg_target_x86_64(void);
@@ -15,19 +13,19 @@ int ncg_x64_is_available(void) {
 }
 
 int ncg_x64_elf_machine(void) {
-    return 62; // EM_X86_64
+    return 62; //EM_X86_64
 }
 
 int ncg_x64_elf_class(void) {
-    return 2; // ELFCLASS64
+    return 2; //ELFCLASS64
 }
 
 int ncg_x64_elf_data(void) {
-    return 1; // ELFDATA2LSB
+    return 1; //ELFDATA2LSB
 }
 
 int ncg_x64_default_code_model(void) {
-    // 0 = small, 1 = medium, 2 = large
+    //0 = small, 1 = medium, 2 = large
     return 0;
 }
 
