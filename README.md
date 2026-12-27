@@ -137,5 +137,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 Issues use templates under [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/).
 
 ## License
-
-See repository license file.
+```
+MIT
+```
