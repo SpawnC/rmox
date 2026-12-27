@@ -1,8 +1,6 @@
 //statements.c
-//
-// Prologue / epilogue / return / call / if-while helpers.
-// Uses NcgTarget roles so the same sequences work for x86_64 and aarch64.
-//
+//prologue / epilogue / return / call / if-while helpers.
+//uses NcgTarget roles so the same sequences work for x86_64 and aarch64.
 #include "../../include/cute/machine.h"
 #include "../../include/cute/target.h"
 #include <string.h>
