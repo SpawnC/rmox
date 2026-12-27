@@ -1,7 +1,5 @@
 //abi.c
-//
-// System V AMD64 ABI helpers for the native backend.
-//
+//system V AMD64 ABI helpers for the native backend.
 #include "../../../include/cute/codegen.h"
 #include "../../../include/cute/target.h"
 
@@ -32,7 +30,7 @@ NcgReg ncg_sysv_return_reg_hi(void) {
     return t ? t->r_ret_hi : NCG_REG_RDX;
 }
 
-// xmm0..xmm7 for float args
+//xmm0..xmm7 for float args
 int ncg_sysv_is_fp_arg_reg(int index) {
     return index >= 0 && index < 8;
 }
@@ -57,12 +55,12 @@ int ncg_sysv_max_fp_reg_args(void) {
     return 8;
 }
 
-// size of a stack slot for integer/pointer args
+//size of a stack slot for integer/pointer args
 int ncg_sysv_arg_slot_size(void) {
     return 8;
 }
 
-// true if class is INTEGER in SysV sense (int, ptr, bool)
+//true if class is INTEGER in SysV sense (int, ptr, bool)
 int ncg_sysv_is_integer_class(int size) {
     return size > 0 && size <= 8;
 }
