@@ -1,5 +1,5 @@
 //instructions.c
-// AArch64 base encodings (sf=1, 64-bit) for docs and tests.
+//aArch64 base encodings (sf=1, 64-bit) for docs and tests.
 #include <stdint.h>
 
 const uint32_t NCG_A64_ADD_RR   = 0x8B000000u;
@@ -28,6 +28,8 @@ const uint32_t NCG_A64_CBZ      = 0xB4000000u;
 const uint32_t NCG_A64_CBNZ     = 0xB5000000u;
 const uint32_t NCG_A64_SVC      = 0xD4000001u;
 const uint32_t NCG_A64_NOP      = 0xD503201Fu;
+
+//condition codes for B.cond
 const uint32_t NCG_A64_EQ = 0x0;
 const uint32_t NCG_A64_NE = 0x1;
 const uint32_t NCG_A64_CS = 0x2;
