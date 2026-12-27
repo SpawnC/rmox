@@ -3,6 +3,7 @@
 //role: compiler driver.
 //parses flags, runs frontend+IR, then native codegen only.
 //expose POSIX under -std=c11
+//hryak be ne no worries be
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
 #endif
