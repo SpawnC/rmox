@@ -1,8 +1,6 @@
 //expressions.c
-//
-// Emit helpers for common expression patterns as NcgInst sequences.
-// Used by lower.c and tests; target roles via NcgTarget when needed.
-//
+//emit helpers for common expression patterns as NcgInst sequences.
+//used by lower.c and tests; target roles via NcgTarget when needed.
 #include "../../include/cute/machine.h"
 #include "../../include/cute/target.h"
 #include <string.h>
