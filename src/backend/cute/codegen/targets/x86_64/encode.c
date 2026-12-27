@@ -1,8 +1,6 @@
 //encode.c
-//
-// x86-64 byte encoder (targets/x86_64 only).
-// Registered as NcgTarget.encode. Mid-end uses ncg_encode() only.
-//
+//x86-64 byte encoder (targets/x86_64 only).
+//registered as NcgTarget.encode. Mid-end uses ncg_encode() only.
 #include <stdio.h>
 #include <string.h>
 #include "../../../include/cute/machine.h"
@@ -77,7 +75,7 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
         case NCG_OP_LABEL:
             return 0;
         case NCG_OP_SYSCALL:
-            // 0F 05
+            //0F 05
             ncg_buf_u8(b, 0x0F);
             ncg_buf_u8(b, 0x05);
             break;
@@ -205,10 +203,8 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
             ncg_buf_i32(b, 0);
             break;
         case NCG_OP_CALL_R: {
-            //
-            // call r/m64
-            // opcode FF /2, ModRM.mod=11 for register
-            //
+            //call r/m64
+            //opcode FF /2, ModRM.mod=11 for register
             int rb = ncg_reg_is_extended(d);
             emit_rex(b, 0, 0, 0, rb);
             ncg_buf_u8(b, 0xFF);
@@ -357,7 +353,7 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
             break;
         }
         case NCG_OP_CVTSI2SS: {
-            //F3 REX.W 0F 2A /r  cvtsi2ss xmm, r/m64
+            //f3 REX.W 0F 2A /r  cvtsi2ss xmm, r/m64
             ncg_buf_u8(b, 0xF3);
             int rb = ncg_reg_is_extended(ins->src);
             emit_rex(b, 1, 0, 0, rb);
@@ -368,7 +364,7 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
             break;
         }
         case NCG_OP_CVTTSS2SI: {
-            //F3 REX.W 0F 2C /r
+            //f3 REX.W 0F 2C /r
             ncg_buf_u8(b, 0xF3);
             int r = ncg_reg_is_extended(d);
             emit_rex(b, 1, r, 0, 0);
@@ -428,4 +424,3 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
     }
     return (int)(b->len - start);
 }
-
