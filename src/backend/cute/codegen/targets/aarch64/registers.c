@@ -35,7 +35,7 @@ NcgReg ncg_a64_sp(void) {
 NcgReg ncg_a64_lr(void) { return (NcgReg)30; }
 
 int ncg_a64_is_callee_saved(int phys) {
-    // x19-x28
+    //x19-x28
     return phys >= 19 && phys <= 28;
 }
 
