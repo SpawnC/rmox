@@ -873,6 +873,22 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                     emit_store_vreg(out, in->dst, tr_ret());
                 } else {
                     emit_load_vreg(out, tr_ret(), in->a);
+                    //null check before dereference
+                    {
+                        NcgInst cmp; memset(&cmp,0,sizeof(cmp));
+                        cmp.op = NCG_OP_CMP_RI; cmp.dst = tr_ret(); cmp.imm = 0;
+                        ncg_lower_push(out, cmp);
+                        int lab_ok = ++out->max_label;
+                        int lab_bad = ++out->max_label;
+                        ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JNE_REL, .label_id = lab_ok });
+                        ncg_lower_push(out, ncg_inst_label(lab_bad));
+                        {
+                            NcgInst call; memset(&call,0,sizeof(call));
+                            call.op = NCG_OP_CALL_REL; call.sym = "__rmox_null"; call.label_id = -1;
+                            ncg_lower_push(out, call);
+                        }
+                        ncg_lower_push(out, ncg_inst_label(lab_ok));
+                    }
                     if (in->imm != 0) {
                         NcgInst ad; memset(&ad,0,sizeof(ad));
                         ad.op = NCG_OP_ADD_RI; ad.dst = tr_ret(); ad.imm = in->imm;
@@ -893,6 +909,22 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
             case IR_STORE:
                 if (in->name && strcmp(in->name, "ptr") == 0) {
                     emit_load_vreg(out, tr_ret(), in->a);
+                    //null check before store through pointer
+                    {
+                        NcgInst cmp; memset(&cmp,0,sizeof(cmp));
+                        cmp.op = NCG_OP_CMP_RI; cmp.dst = tr_ret(); cmp.imm = 0;
+                        ncg_lower_push(out, cmp);
+                        int lab_ok = ++out->max_label;
+                        int lab_bad = ++out->max_label;
+                        ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JNE_REL, .label_id = lab_ok });
+                        ncg_lower_push(out, ncg_inst_label(lab_bad));
+                        {
+                            NcgInst call; memset(&call,0,sizeof(call));
+                            call.op = NCG_OP_CALL_REL; call.sym = "__rmox_null"; call.label_id = -1;
+                            ncg_lower_push(out, call);
+                        }
+                        ncg_lower_push(out, ncg_inst_label(lab_ok));
+                    }
                     emit_load_vreg(out, tr_s1(), in->b);
                     {
                         NcgInst st; memset(&st,0,sizeof(st));
