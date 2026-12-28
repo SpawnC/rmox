@@ -50,6 +50,8 @@ Static link avoids needing an aarch64 dynamic loader under qemu.
 
 If the cross compiler is missing, `rmoxc` still writes the `.o` and prints how to install the toolchain.
 
+Note: plain `clang --target=aarch64-linux-gnu` without an aarch64 sysroot is **not** used — it pulls host headers and fails. Prefer `gcc-aarch64-linux-gnu`.
+
 ## Runtime
 
 Binaries link against `src/backend/cute/runtime/rmox_rt.c` and `gc_bundle.c`.
@@ -85,3 +87,4 @@ Optional: mark `gc func`. Manual free of GC objects inside a `gc func` is an err
 ./rmoxc examples/e_arith.rmx -target aarch64 -run   # needs cross + qemu
 bash ./test.sh
 ```
+
