@@ -4,6 +4,7 @@
 //print, traps, str_concat, async stubs, generator-adjacent helpers.
 //native objects are pure code+rodata, so we link this C file
 //instead and keep the same symbol names the IR expects.
+
 //expose POSIX under -std=c11
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
@@ -18,6 +19,7 @@
 #include <stdint.h>
 #include <unistd.h>
 #include <errno.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <sys/types.h>
 #include <sys/mman.h>
@@ -41,10 +43,34 @@ void __rmox_bounds(void) {
     exit(1);
 }
 
+void __rmox_null(void) {
+    fprintf(stderr, "rmox: null pointer dereference\n");
+    fflush(stderr);
+    exit(1);
+}
+
 void __rmox_div0(void) {
     fprintf(stderr, "rmox: division by zero\n");
     fflush(stderr);
     exit(1);
+}
+
+static void __rmox_on_sigsegv(int sig) {
+    (void)sig;
+    const char msg[] = "rmox: segmentation fault (stack overflow or bad pointer?)\n";
+    //async-signal-safe write
+    write(2, msg, sizeof msg - 1);
+    _exit(139);
+}
+
+__attribute__((constructor))
+static void __rmox_install_signals(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = __rmox_on_sigsegv;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESETHAND;
+    sigaction(SIGSEGV, &sa, NULL);
 }
 
 //--- input ---
@@ -106,26 +132,39 @@ int64_t *__rmox_sret_ptr(void) {
     return __rmox_sret;
 }
 
-//--- async / task stubs (cooperative placeholders) ---
+//--- async / task (fork + shared value slot) ---
 
 enum { RMOX_TASK_MAX = 64 };
 
 static int64_t __rmox_tasks[RMOX_TASK_MAX];
 static int64_t __rmox_task_pids[RMOX_TASK_MAX];
 static int __rmox_task_n;
+static int64_t *__rmox_shared_vals; //mmap MAP_SHARED so child can publish full int64
+
+static void __rmox_ensure_shared(void) {
+    if (__rmox_shared_vals) return;
+    void *p = mmap(NULL, sizeof(int64_t) * RMOX_TASK_MAX,
+                   PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) {
+        fprintf(stderr, "rmox: mmap for spawn/await failed\n");
+        exit(1);
+    }
+    memset(p, 0, sizeof(int64_t) * RMOX_TASK_MAX);
+    __rmox_shared_vals = (int64_t *)p;
+}
 
 int64_t __rmox_fork(void) {
-    //process fork for spawn/await.
-    //returns 0 in the child, pid in the parent, -1 on failure.
     pid_t pid = fork();
     return (int64_t)pid;
 }
 
 int64_t __rmox_task_reserve(void) {
+    __rmox_ensure_shared();
     if (__rmox_task_n >= RMOX_TASK_MAX) return -1;
     int id = __rmox_task_n++;
     __rmox_tasks[id] = 0;
     __rmox_task_pids[id] = 0;
+    __rmox_shared_vals[id] = 0;
     return id;
 }
 
@@ -134,7 +173,10 @@ void __rmox_task_set_pid(int64_t id, int64_t pid) {
 }
 
 void __rmox_task_set_val(int64_t id, int64_t val) {
-    if (id >= 0 && id < RMOX_TASK_MAX) __rmox_tasks[id] = val;
+    if (id >= 0 && id < RMOX_TASK_MAX) {
+        __rmox_tasks[id] = val;
+        if (__rmox_shared_vals) __rmox_shared_vals[id] = val;
+    }
 }
 
 void __rmox_task_done(void) {
@@ -142,14 +184,15 @@ void __rmox_task_done(void) {
 }
 
 int64_t __rmox_await(int64_t id) {
-    //if a pid was recorded, wait for it and store the exit status bits
-    //into the task value slot (compatible with simple await usage).
     if (id < 0 || id >= RMOX_TASK_MAX) return 0;
     int64_t pid = __rmox_task_pids[id];
     if (pid > 0) {
         int st = 0;
         waitpid((pid_t)pid, &st, 0);
-        if (WIFEXITED(st))
+        //prefer full int64 from shared slot (child wrote before exit)
+        if (__rmox_shared_vals)
+            __rmox_tasks[id] = __rmox_shared_vals[id];
+        else if (WIFEXITED(st))
             __rmox_tasks[id] = WEXITSTATUS(st);
         else
             __rmox_tasks[id] = st;
@@ -182,6 +225,18 @@ void *rmx_raw_realloc(void *ptr, size_t new_size) {
     return p;
 }
 
+
+//names used by ir (language-level raw_alloc)
+void *raw_alloc(size_t size) { return rmx_raw_alloc(size); }
+void raw_free(void *p) { rmx_raw_free(p); }
+void *raw_realloc(void *ptr, size_t new_size) { return rmx_raw_realloc(ptr, new_size); }
+
+//child: args are (task_id, value). write full int64 into shared slot, then exit 0.
+void __rmox_task_exit(int64_t id, int64_t val) {
+    if (__rmox_shared_vals && id >= 0 && id < RMOX_TASK_MAX)
+        __rmox_shared_vals[id] = val;
+    _exit(0);
+}
 
 char *str_concat(const char *a, const char *b) {
     //heap-backed concat so long-lived string vars are not overwritten
