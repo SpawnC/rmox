@@ -32,7 +32,7 @@ var ptr[int] p = &n;
 | `int` | 64-bit signed |
 | `bool` | `true` / `false` |
 | `char` | byte character |
-| `float` | 64-bit IEEE-754 (`double` under the hood) |
+| `float` | IEEE-754 binary32 in codegen (stored as 32-bit bits; literals parsed as f64 then narrowed) |
 | `string` | string literal / runtime string |
 | `void` | no value |
 | `array T [N]` | fixed length |
