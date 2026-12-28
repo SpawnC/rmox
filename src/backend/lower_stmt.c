@@ -811,18 +811,17 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             }
             break;
         case AST_THROW: {
-
-            func_emit(f, IR_COMMENT, -1, -1, -1, 0, "throw");
+            //runtime panic path (message optional)
             if (node->as.ret_expr) {
                 int v = lower_expr(c, m, f, node->as.ret_expr);
-
                 func_emit(f, IR_ARG, -1, v, -1, 0, NULL);
-                func_emit(f, IR_CALL, -1, -1, -1, 1, "print");
-            }
-            {
-                int code = new_vreg(f);
-                func_emit(f, IR_IMM, code, -1, -1, 1, NULL);
-                func_emit(f, IR_CALL, code, -1, -1, 0, "__rmox_exit");
+                func_emit(f, IR_CALL, -1, -1, -1, 1, "panic");
+            } else {
+                int msg = new_vreg(f);
+                int sid = mod_string(m, "throw");
+                func_emit(f, IR_LEA_STR, msg, -1, -1, sid, NULL);
+                func_emit(f, IR_ARG, -1, msg, -1, 0, NULL);
+                func_emit(f, IR_CALL, -1, -1, -1, 1, "panic");
             }
             break;
         }
@@ -833,23 +832,52 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             break;
 
         default:
+            if (c && node) {
+                c->error_count++;
+                c->had_error = true;
+                fprintf(stderr, "rmoxc: internal: unhandled statement kind %d in IR lower\n",
+                        (int)node->kind);
+            }
             break;
     }
 }
 
+
 bool ir_lower(Compiler *c, AstNode *program, IrModule *out) {
-    (void)c;
     mod_init(out);
     next_label_id = 1;
     rf_n = 0;
     locals_clear();
     fields_clear();
+    arrays_clear();
     loop_sp = 0;
+    defer_n = 0;
+    enum_const_count = 0;
     if (!program) return false;
     user_prog = program;
-    lower_stmt(c, out, NULL, program);
 
+    //two passes: layouts/enums first, then functions. order-independent
+    //struct usage inside funcs no longer depends on source order.
+    if (program->kind == AST_BLOCK) {
+        for (int i = 0; i < program->as.block.stmt_count; i++) {
+            AstNode *d = program->as.block.stmts[i];
+            if (!d) continue;
+            if (d->kind == AST_STRUCT_DECL || d->kind == AST_ENUM_DECL ||
+                d->kind == AST_CONST_DECL || d->kind == AST_TYPEDEF)
+                lower_stmt(c, out, NULL, d);
+        }
+        for (int i = 0; i < program->as.block.stmt_count; i++) {
+            AstNode *d = program->as.block.stmts[i];
+            if (!d) continue;
+            if (d->kind == AST_FUNC_DECL)
+                lower_stmt(c, out, NULL, d);
+        }
+    } else {
+        lower_stmt(c, out, NULL, program);
+    }
 
+    if (c && (c->error_count > 0 || c->had_error))
+        return false;
     return true;
 }
 
