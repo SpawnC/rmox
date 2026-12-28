@@ -11,6 +11,7 @@
 #include "backend/cute/include/cute/target.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 #include <stdarg.h>
 #include <unistd.h>
@@ -179,7 +180,10 @@ void diag_moral(Compiler *c, AstNode *node, const char *code, const char *msg) {
             code ? code : "r5",
             msg ? msg : "okah.");
     print_source_caret(c, line, col);
-    (void)c;
+    if (c) {
+        c->error_count++;
+        c->had_error = true;
+    }
 }
 
 
@@ -248,6 +252,8 @@ static int ends_with(const char *s, const char *suf) {
 static char *imported_files[MAX_IMPORTED];
 static int imported_count = 0;
 static int need_stdio = 0;
+static const char *g_argv0 = NULL;
+static const char *find_repo_root(const char *argv0);
 
 static int already_imported(const char *path) {
     for (int i = 0; i < imported_count; i++) {
@@ -398,7 +404,18 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
                     p = colon ? colon + 1 : NULL;
                 }
             }
-            //compiler-relative and cwd stdlibc
+            //repo root next to rmoxc binary (works outside cwd)
+            {
+                const char *root = find_repo_root(g_argv0);
+                if (root && root[0] && nc < 50) {
+                    char h[600];
+                    snprintf(h, sizeof h, "%s.rmh", base);
+                    snprintf(candidates[nc++], sizeof candidates[0], "%s/src/stdlibc/%s", root, rel);
+                    snprintf(candidates[nc++], sizeof candidates[0], "%s/src/stdlibc/%s", root, h);
+                    snprintf(candidates[nc++], sizeof candidates[0], "%s/stdlibc/%s", root, h);
+                }
+            }
+            //cwd stdlibc (when compiling inside the tree)
             path_join(candidates[nc++], sizeof candidates[0], "src/stdlibc", rel);
             {
                 char h[600];
@@ -554,8 +571,12 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
             continue;
         }
         if (!imported || !full[0]) {
-            diag_error(host, d, "r1",
-                "cannot import '%s' (searched next to file, RMOX_PATH, ., examples/, lib/)", rel);
+            if (angled)
+                diag_error(host, d, "r1",
+                    "cannot import <%s> (searched RMOX_INCLUDE, src/stdlibc/, stdlibc/)", rel);
+            else
+                diag_error(host, d, "r1",
+                    "cannot import '%s' (searched next to file, RMOX_PATH, ., examples/, lib/)", rel);
             continue;
         }
         mark_imported(full);
@@ -585,12 +606,82 @@ static int resolve_imports_in(Compiler *host, AstNode *program, const char *from
 }
 
 static char g_native_rt_path[1024];
+static char g_repo_root[1024];
+
+//directory that contains src/stdlibc (repo root or install prefix)
+static const char *find_repo_root(const char *argv0) {
+    if (g_repo_root[0]) return g_repo_root;
+#ifdef RMOX_SRC_ROOT
+    //baked-in build tree (works when rmoxc is copied outside the repo)
+    if (access(RMOX_SRC_ROOT "/src/stdlibc/stdio.rmh", R_OK) == 0) {
+        snprintf(g_repo_root, sizeof g_repo_root, "%s", RMOX_SRC_ROOT);
+        return g_repo_root;
+    }
+#endif
+    //cwd
+    if (access("src/stdlibc/stdio.rmh", R_OK) == 0) {
+        if (realpath(".", g_repo_root)) return g_repo_root;
+        snprintf(g_repo_root, sizeof g_repo_root, ".");
+        return g_repo_root;
+    }
+    //next to binary: <bindir>/ or <bindir>/..
+    char self[700];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+    if (n > 0) {
+        self[n] = 0;
+        char *slash = strrchr(self, '/');
+        if (slash) {
+            *slash = 0;
+            snprintf(g_repo_root, sizeof g_repo_root, "%s", self);
+            char probe[1100];
+            snprintf(probe, sizeof probe, "%s/src/stdlibc/stdio.rmh", g_repo_root);
+            if (access(probe, R_OK) == 0) return g_repo_root;
+            snprintf(g_repo_root, sizeof g_repo_root, "%s/..", self);
+            snprintf(probe, sizeof probe, "%s/src/stdlibc/stdio.rmh", g_repo_root);
+            if (access(probe, R_OK) == 0) {
+                {
+                    char abs[1024];
+                    if (realpath(g_repo_root, abs)) {
+                        snprintf(g_repo_root, sizeof g_repo_root, "%s", abs);
+                    }
+                    return g_repo_root;
+                }
+            }
+        }
+    }
+    if (argv0) {
+        char dir[512];
+        snprintf(dir, sizeof dir, "%s", argv0);
+        char *slash = strrchr(dir, '/');
+        if (slash) {
+            *slash = 0;
+            snprintf(g_repo_root, sizeof g_repo_root, "%s", dir);
+            char probe[1100];
+            snprintf(probe, sizeof probe, "%s/src/stdlibc/stdio.rmh", g_repo_root);
+            if (access(probe, R_OK) == 0) return g_repo_root;
+            snprintf(g_repo_root, sizeof g_repo_root, "%s/..", dir);
+            snprintf(probe, sizeof probe, "%s/src/stdlibc/stdio.rmh", g_repo_root);
+            if (access(probe, R_OK) == 0) {
+                char abs[1024];
+                if (realpath(g_repo_root, abs))
+                    snprintf(g_repo_root, sizeof g_repo_root, "%s", abs);
+                return g_repo_root;
+            }
+        }
+    }
+    g_repo_root[0] = 0;
+    return NULL;
+}
 
 static const char *find_native_rt(const char *argv0) {
     const char *env = getenv("RMOX_RT");
     if (env && access(env, R_OK) == 0) return env;
+#ifdef RMOX_SRC_ROOT
+    snprintf(g_native_rt_path, sizeof g_native_rt_path,
+             "%s/src/backend/cute/runtime/rmox_rt.c", RMOX_SRC_ROOT);
+    if (access(g_native_rt_path, R_OK) == 0) return g_native_rt_path;
+#endif
     {
-        //works when rmoxc is started through PATH or a symlink
         char self[700];
         ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
         if (n > 0) {
@@ -600,6 +691,9 @@ static const char *find_native_rt(const char *argv0) {
                 *slash = 0;
                 snprintf(g_native_rt_path, sizeof g_native_rt_path,
                          "%s/src/backend/cute/runtime/rmox_rt.c", self);
+                if (access(g_native_rt_path, R_OK) == 0) return g_native_rt_path;
+                snprintf(g_native_rt_path, sizeof g_native_rt_path,
+                         "%s/../src/backend/cute/runtime/rmox_rt.c", self);
                 if (access(g_native_rt_path, R_OK) == 0) return g_native_rt_path;
             }
         }
@@ -611,9 +705,12 @@ static const char *find_native_rt(const char *argv0) {
         NULL
     };
     for (int i = 0; rel[i]; i++) {
-        if (access(rel[i], R_OK) == 0) return rel[i];
+        if (access(rel[i], R_OK) == 0) {
+            if (realpath(rel[i], g_native_rt_path))
+                return g_native_rt_path;
+            return rel[i];
+        }
     }
-    //search next to the rmoxc binary: <bindir>/../src/backend/cute/runtime/rmox_rt.c
     if (argv0) {
         char dir[512];
         snprintf(dir, sizeof dir, "%s", argv0);
@@ -638,6 +735,7 @@ int main(int argc, char **argv) {
     int obj_only = 0;
     int do_run = 0;
     const char *target_name = "x86_64";
+    g_argv0 = argv[0];
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
@@ -706,6 +804,26 @@ int main(int argc, char **argv) {
     if (verbose)
         fprintf(stderr, "rmoxc: compiling %s -> %s%s\n", input, output,
                 obj_only ? " (obj)" : " (binary)");
+
+    //refuse to overwrite the source with the output binary
+    if (input && output && strcmp(input, output) == 0) {
+        fprintf(stderr, "rmoxc: refusing to overwrite source '%s' with -o\n", input);
+        return 1;
+    }
+    if (input && output) {
+        //also catch path/file.rmx vs ./path/file.rmx roughly via realpath if available
+        char ri[4096], ro[PATH_MAX];
+        if (realpath(input, ri) && realpath(output, ro) && strcmp(ri, ro) == 0) {
+            fprintf(stderr, "rmoxc: refusing to overwrite source '%s' with -o\n", input);
+            return 1;
+        }
+        //output is input with only extension changed? still ok. block .rmx/.rmh outputs
+        size_t ol = strlen(output);
+        if (ol >= 4 && (strcmp(output + ol - 4, ".rmx") == 0 || strcmp(output + ol - 4, ".rmh") == 0)) {
+            fprintf(stderr, "rmoxc: refusing -o '%s' (looks like a source path)\n", output);
+            return 1;
+        }
+    }
 
     char *source = read_file(input);
     if (!source) return 1;
@@ -791,7 +909,9 @@ int main(int argc, char **argv) {
         }
         if (access(rt, R_OK) != 0) {
             fprintf(stderr, "rmoxc: runtime not found: %s\n"
-                            "  set RMOX_RT to src/backend/cute/runtime/rmox_rt.c\n", rt);
+                            "  set RMOX_RT to an absolute path, e.g.\n"
+                            "  export RMOX_RT=/path/to/rmox/src/backend/cute/runtime/rmox_rt.c\n",
+                    rt);
             free(source);
             return 1;
         }
@@ -809,26 +929,29 @@ int main(int argc, char **argv) {
         char stdio_c[1100];
         stdio_c[0] = 0;
         if (need_stdio) {
-            snprintf(stdio_c, sizeof stdio_c, "%s", rt);
-            char *slash = strrchr(stdio_c, '/');
-            //rt is .../cute/runtime/rmox_rt.c -> walk up to src/stdlibc/stdio.c
-            //prefer path relative to repo: src/stdlibc/stdio.c next to cwd
-            if (access("src/stdlibc/stdio.c", R_OK) == 0)
-                snprintf(stdio_c, sizeof stdio_c, "src/stdlibc/stdio.c");
-            else if (access("stdlibc/stdio.c", R_OK) == 0)
-                snprintf(stdio_c, sizeof stdio_c, "stdlibc/stdio.c");
-            else {
-                //derive from rt: .../src/backend/cute/runtime/rmox_rt.c
-                char tmp[1100];
-                snprintf(tmp, sizeof tmp, "%s", rt);
-                char *s = strstr(tmp, "/backend/");
-                if (s) {
-                    *s = 0;
-                    snprintf(stdio_c, sizeof stdio_c, "%s/stdlibc/stdio.c", tmp);
+            const char *root = find_repo_root(g_argv0);
+            if (root && root[0]) {
+                snprintf(stdio_c, sizeof stdio_c, "%s/src/stdlibc/stdio.c", root);
+                if (access(stdio_c, R_OK) != 0)
+                    snprintf(stdio_c, sizeof stdio_c, "%s/stdlibc/stdio.c", root);
+            }
+            if (!stdio_c[0] || access(stdio_c, R_OK) != 0) {
+                if (access("src/stdlibc/stdio.c", R_OK) == 0)
+                    snprintf(stdio_c, sizeof stdio_c, "src/stdlibc/stdio.c");
+                else if (access("stdlibc/stdio.c", R_OK) == 0)
+                    snprintf(stdio_c, sizeof stdio_c, "stdlibc/stdio.c");
+                else {
+                    char tmp[1100];
+                    snprintf(tmp, sizeof tmp, "%s", rt);
+                    char *s = strstr(tmp, "/backend/");
+                    if (s) {
+                        *s = 0;
+                        snprintf(stdio_c, sizeof stdio_c, "%s/stdlibc/stdio.c", tmp);
+                    }
                 }
             }
-            if (stdio_c[0] && access(stdio_c, R_OK) != 0) {
-                fprintf(stderr, "rmoxc: stdio requested but not found: %s\n", stdio_c);
+            if (!stdio_c[0] || access(stdio_c, R_OK) != 0) {
+                fprintf(stderr, "rmoxc: stdio requested but not found (set RMOX_INCLUDE)\n");
                 free(source);
                 return 1;
             }
