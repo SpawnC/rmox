@@ -11,20 +11,18 @@ make
 ./rmoxc -v
 ```
 
-Needs Linux x86-64, a C11 compiler (`gcc`/`clang`), and GNU Make.  
-NASM is **not** required (native backend only).
+Needs Linux x86-64, a C11 compiler (`gcc` or `clang`), and GNU Make.
 
 ## Project map
 
 | Path | Role |
 |------|------|
-| `src/` | Lexer, parser, checker, semantic, driver |
-| `src/backend/` | IR lower, opts, native driver |
+| `src/` | Front-end: lexer, parser, checker, semantic, driver |
+| `src/backend/` | IR, lowering, optimisations, native driver |
 | `src/backend/cute/` | Machine codegen, ELF, GC, runtime |
 | `src/runtime/` | Host-side helpers |
-| `examples/` | Regression samples |
-| `docs/` | Language guide, architecture, native |
-| `examples/rmh/` | sample `.rmh` headers |
+| `examples/` | Sample programs and regression cases |
+| `docs/` | Language guide and architecture |
 | `tools/rmh/` | Local package helper |
 
 ## Workflow
@@ -41,25 +39,25 @@ These are strict. If you see a violation in code you touch, fix it in the same P
 ### Comments
 
 - Only single-line comments: `//`
-- **No space after `//`**: write `//save frame pointer`, never `// save frame pointer`
-- **Lowercase only**: comments start with a small letter (`//load arg`), not `//Load`
-- No empty decorative comment lines (`//` alone) and no multi-line `/* */`
+- No space after `//`: write `//save frame pointer`, never `// save frame pointer`
+- Comments start with a lowercase letter: `//load arg`, not `//Load`
+- No empty decorative `//` lines and no block comments `/* */`
 - First line of a `.c` / `.h` file: `//filename` (example: `//lower.c`)
 
 ### Naming
 
 - Prefer **snake_case** for variables, functions, and file-local symbols: `frame_slots`, `emit_epilogue`
-- Other styles (camelCase, Hungarian) only when matching an existing external API, and rarely
+- Other styles only when matching an existing external API, and rarely
 - Macros: `UPPER_SNAKE` is fine (`NCG_OP_ADD_RR`)
 
 ### Style
 
 - C11, match surrounding code
-- Prefer small, testable changes over large rewrites of `lower.c` / encode files
+- Prefer small, testable changes over large rewrites of hot files (`lower.c`, encode targets)
 
 ## Headers (`.rmh`)
 
-As of **2.6**, `include "name"` / `import "name"` resolves `.rmh` then `.rmx`.
+`include "name"` and `import "name"` resolve `.rmh` then `.rmx`.
 
 ```rmox
 //math.rmh
@@ -71,19 +69,18 @@ func abs(int x) -> int;
 include "math"
 ```
 
-Prototypes use a trailing `;` and no body. Definitions live in a `.rmx` unit.
+Prototypes end with `;` and have no body. Definitions live in a `.rmx` unit.
 
 ## Testing
 
 ```bash
 make
 ./rmoxc examples/e_arith.rmx -run
-./rmoxc examples/e_arith.rmx -run
 ```
 
 When you change codegen or runtime, run a wider slice of `examples/`.
 
-Outside the tree:
+If the compiler cannot find the runtime outside the tree:
 
 ```bash
 export RMOX_RT=$PWD/src/backend/cute/runtime/rmox_rt.c
@@ -95,7 +92,7 @@ User-facing behavior changes should update:
 
 - `README.md`
 - `docs/LanguageGuide.md` when syntax or stdlib changes
-- `docs/NATIVE.md` / `docs/architecture.md` when the backend pipeline changes
+- `docs/architecture.md` when the pipeline or layout changes
 
 ## Communication
 
