@@ -32,7 +32,7 @@ var ptr[int] p = &n;
 | `int` | 64-bit signed |
 | `bool` | `true` / `false` |
 | `char` | byte character |
-| `float` | floating point |
+| `float` | 64-bit IEEE-754 (`double` under the hood) |
 | `string` | string literal / runtime string |
 | `void` | no value |
 | `array T [N]` | fixed length |
@@ -170,7 +170,18 @@ Provide the definition in a `.rmx` file. Package search uses the importer direct
 
 ## Memory and GC
 
-Default: you manage memory (`raw_alloc`, `raw_free`, stack locals).
+Default: stack locals and managed helpers. Low-level allocation is **tier2**:
+
+```rmox
+unsafe {
+    var ptr[int] p = raw_alloc(8);
+    p^ = 42;
+    raw_free(p);
+}
+```
+
+`raw_alloc` / `raw_free` need either an `unsafe { }` block or a function marked `tier2`.
+Without that the compiler errors.
 
 Optional GC on a function:
 
@@ -184,13 +195,43 @@ gc func work() -> int {
 
 Inside a `gc func`, do not mix manual free of GC objects. `gc_collect()` and `gc_used()` are available when GC is linked.
 
-## Concurrency helpers
+## Generators (`yield`)
+
+Any function that uses `yield` becomes a generator (the `gen` keyword is optional).
+Each call resumes after the last `yield`; a final `return` resets state so the next call starts over.
+`yield` is not allowed in `main`.
 
 ```rmox
-// spawn / await style (runtime fork-based helpers)
+func g() -> int {
+    yield 1;
+    yield 2;
+    return 9;
+}
+
+func main() -> int {
+    print_int(g()); // 1
+    print_int(g()); // 2
+    print_int(g()); // 9
+    return 0;
+}
 ```
 
-See examples under `examples/` for current patterns. Semantics follow the runtime in `src/backend/cute/runtime/rmox_rt.c`.
+## Concurrency (`spawn` / `await`)
+
+`spawn expr` forks a child process, evaluates `expr` there, and returns a handle.
+`await handle` waits and returns the full `int` result (shared memory; not truncated to a byte).
+
+```rmox
+func work(int n) -> int { return n * 2; }
+
+func main() -> int {
+    var int h = spawn work(21);
+    print_int(await h); // 42
+    return 0;
+}
+```
+
+`await 5` (a literal) is rejected. Semantics live in `src/backend/cute/runtime/rmox_rt.c`.
 
 ## Inline assembly
 
