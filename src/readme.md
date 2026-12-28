@@ -53,13 +53,3 @@ Machine-code path (`ncg_` prefix).
 - `gc/` — opt-in mark-sweep (`gc` keyword)
 
 See [docs/architecture.md](../docs/architecture.md) and [docs/NATIVE.md](../docs/NATIVE.md).
-
-## runtime/
-
-Host-side helpers (separate from `rmox_rt.c`):
-
-| File | Role |
-|------|------|
-| `runtime.c` / `runtime.h` | Print / memory helpers |
-| `dict.c` | Dictionary helpers |
-| `panic.c` | Trap helpers |
