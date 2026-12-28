@@ -12,7 +12,6 @@
 #   src/backend/lower_expr.c  expressions -> IR
 #   src/backend/lower_stmt.c  statements -> IR
 #   src/backend/opt.c       IR optimizations
-#   (emit.c NASM backend removed)
 #   src/backend/priv.h      shared decls for backend units only (not a .c, not the build)
 #   src/runtime/*.c         runtime for generated programs
 #   src/backend/cute/gc/*   standalone GC library (make gc-test)
@@ -23,14 +22,17 @@ ifneq ($(CCACHE),)
 CC       := $(CCACHE) $(CC)
 endif
 
+# absolute tree root baked in so include <stdio> works even if rmoxc is copied away
+RMOX_SRC_ROOT := $(abspath .)
 CFLAGS_COMMON := -Wall -Wextra -std=c11 -Wno-format-truncation \
-	-I src -I src/runtime -I src/backend -I src/backend/cute/include -I src/backend/cute/include/cute
+	-I src -I src/runtime -I src/backend -I src/backend/cute/include -I src/backend/cute/include/cute \
+	-DRMOX_SRC_ROOT=\"$(RMOX_SRC_ROOT)\"
 CFLAGS   ?= $(CFLAGS_COMMON) -O0 -g
 LDFLAGS  ?=
 
 MAKEFLAGS += --no-print-directory
 
-# Experimental native codegen (static lib / tests only; not linked into default rmoxc)
+# Native codegen sources (linked into rmoxc)
 NCG_SRC = \
 	src/backend/cute/core/utils/buffer.c \
 	src/backend/cute/core/utils/arena.c \
@@ -82,9 +84,6 @@ SRC = \
 	src/backend/lower_expr.c \
 	src/backend/lower_stmt.c \
 	src/backend/opt.c \
-	src/runtime/runtime.c \
-	src/runtime/dict.c \
-	src/runtime/panic.c \
 	src/backend/ncg_native.c \
 	$(NCG_SRC)
 
@@ -129,7 +128,6 @@ release:
 src/main.o src/lexer.o src/parser.o src/checker.o src/semantic.o: src/compiler.h
 src/backend/ir.o src/backend/lower_expr.o src/backend/lower_stmt.o src/backend/opt.o: \
 	src/compiler.h src/ir.h src/backend/priv.h
-src/runtime/runtime.o src/runtime/dict.o src/runtime/panic.o: src/runtime/runtime.h
 
 gc-test:
 	$(CC) $(CFLAGS_COMMON) -I src/backend/cute/gc -O0 -DGC_SELFTEST_MAIN \
@@ -145,7 +143,7 @@ clean:
 	rm -f /tmp/gc_selftest
 
 test: rmoxc
-	@NASM="$${NASM:-}" bash ./test.sh
+	bash ./test.sh
 
 dist: clean
 	@tar -czf /tmp/rmox-src.tar.gz --exclude='*.o' --exclude='rmoxc' \
