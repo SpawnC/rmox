@@ -1,5 +1,4 @@
 //lower.c
-
 //role: IR function to NcgInst sequence (native lowering).
 //stack homes [rbp-8*(v+1)], SysV calls, generators, floats, bounds.
 //expose POSIX under -std=c11
