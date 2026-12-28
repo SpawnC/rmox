@@ -6,14 +6,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static char *ncg_ncg_strdup(const char *s) {
-    size_t n = strlen(s) + 1;
-    char *p = (char *)malloc(n);
-    if (!p) return NULL;
-    memcpy(p, s, n);
-    return p;
-}
-
 #include <stdint.h>
 #include "../../../include/cute/object.h"
 #include "../../../include/cute/target.h"
@@ -131,6 +123,9 @@ int ncg_object_add_symbol(NcgObject *obj, const char *name, NcgSymBind bind, Ncg
             obj->symbols[i].size = size;
             return i;
         }
+        //already defined: ignore later EXTERN request for the same name
+        if (obj->symbols[i].bind == NCG_SYM_GLOBAL && bind == NCG_SYM_EXTERN)
+            return i;
         if (obj->symbols[i].bind == bind) {
             obj->symbols[i].sec = sec;
             obj->symbols[i].value = value;
