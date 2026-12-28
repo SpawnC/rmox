@@ -738,10 +738,12 @@ static int command_exists(const char *name) {
 //pick host or cross C compiler for the final link step
 static const char *pick_link_cc(const char *target_name) {
     if (target_name && strcmp(target_name, "aarch64") == 0) {
+        //only real cross toolchains. bare clang --target without a sysroot
+        //pulls host headers and fails on bits/libc-header-start.h.
         static const char *cands[] = {
             "aarch64-linux-gnu-gcc",
             "aarch64-unknown-linux-gnu-gcc",
-            "clang", //with --target below
+            "aarch64-linux-gnu-clang",
             NULL
         };
         for (int i = 0; cands[i]; i++) {
@@ -984,9 +986,8 @@ int main(int argc, char **argv) {
         if (!link_cc) {
             fprintf(stderr,
                     "rmoxc: no aarch64 linker found\n"
-                    "  install: sudo apt install gcc-aarch64-linux-gnu\n"
-                    "  or:      clang with aarch64 support\n"
-                    "  object was written: %s\n",
+                    "  install: sudo apt install gcc-aarch64-linux-gnu qemu-user\n"
+                    "  object was written (use -c): %s\n",
                     obj_path);
             free(source);
             return 1;
