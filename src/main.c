@@ -728,6 +728,30 @@ static const char *find_native_rt(const char *argv0) {
     return "src/backend/cute/runtime/rmox_rt.c";
 }
 
+
+static int command_exists(const char *name) {
+    char cmd[512];
+    snprintf(cmd, sizeof cmd, "command -v %s >/dev/null 2>&1", name);
+    return system(cmd) == 0;
+}
+
+//pick host or cross C compiler for the final link step
+static const char *pick_link_cc(const char *target_name) {
+    if (target_name && strcmp(target_name, "aarch64") == 0) {
+        static const char *cands[] = {
+            "aarch64-linux-gnu-gcc",
+            "aarch64-unknown-linux-gnu-gcc",
+            "clang", //with --target below
+            NULL
+        };
+        for (int i = 0; cands[i]; i++) {
+            if (command_exists(cands[i])) return cands[i];
+        }
+        return NULL;
+    }
+    return "gcc";
+}
+
 int main(int argc, char **argv) {
     const char *input = NULL;
     const char *output = NULL;
@@ -956,26 +980,72 @@ int main(int argc, char **argv) {
                 return 1;
             }
         }
-        if (need_stdio && stdio_c[0])
-            snprintf(cmd, sizeof cmd,
-                     "gcc -no-pie -O0 -o '%s' '%s' '%s' '%s' '%s'",
-                     output, obj_path, rt, gcpath, stdio_c);
-        else
-            snprintf(cmd, sizeof cmd,
-                     "gcc -no-pie -O0 -o '%s' '%s' '%s' '%s'",
-                     output, obj_path, rt, gcpath);
+        const char *link_cc = pick_link_cc(target_name);
+        if (!link_cc) {
+            fprintf(stderr,
+                    "rmoxc: no aarch64 linker found\n"
+                    "  install: sudo apt install gcc-aarch64-linux-gnu\n"
+                    "  or:      clang with aarch64 support\n"
+                    "  object was written: %s\n",
+                    obj_path);
+            free(source);
+            return 1;
+        }
+        int is_a64 = (target_name && strcmp(target_name, "aarch64") == 0);
+        int clang_cross = is_a64 && strcmp(link_cc, "clang") == 0;
+        //aarch64 binaries are linked -static so qemu-user can run without a sysroot
+        const char *pie = is_a64 ? "-static" : "-no-pie";
+        if (need_stdio && stdio_c[0]) {
+            if (clang_cross)
+                snprintf(cmd, sizeof cmd,
+                         "%s --target=aarch64-linux-gnu %s -O0 -o '%s' '%s' '%s' '%s' '%s'",
+                         link_cc, pie, output, obj_path, rt, gcpath, stdio_c);
+            else
+                snprintf(cmd, sizeof cmd,
+                         "%s %s -O0 -o '%s' '%s' '%s' '%s' '%s'",
+                         link_cc, pie, output, obj_path, rt, gcpath, stdio_c);
+        } else {
+            if (clang_cross)
+                snprintf(cmd, sizeof cmd,
+                         "%s --target=aarch64-linux-gnu %s -O0 -o '%s' '%s' '%s' '%s'",
+                         link_cc, pie, output, obj_path, rt, gcpath);
+            else
+                snprintf(cmd, sizeof cmd,
+                         "%s %s -O0 -o '%s' '%s' '%s' '%s'",
+                         link_cc, pie, output, obj_path, rt, gcpath);
+        }
         int st = system(cmd);
         if (st != 0) {
             fprintf(stderr, "rmoxc: link failed (exit %d)\n  cmd: %s\n", st, cmd);
             free(source);
             return 1;
         }
-        if (verbose) printf("rmoxc: %s -> %s\n", obj_path, output);
+        if (verbose) printf("rmoxc: %s -> %s (via %s)\n", obj_path, output, link_cc);
     }
 
     if (do_run) {
-        char runc[1100];
-        snprintf(runc, sizeof runc, "'%s%s'", strchr(output, '/') ? "" : "./", output);
+        char runc[1200];
+        int is_a64 = (target_name && strcmp(target_name, "aarch64") == 0);
+        if (is_a64) {
+            //on x86 host run through qemu-user if present
+            if (command_exists("qemu-aarch64"))
+                snprintf(runc, sizeof runc, "qemu-aarch64 '%s%s'",
+                         strchr(output, '/') ? "" : "./", output);
+            else if (command_exists("qemu-aarch64-static"))
+                snprintf(runc, sizeof runc, "qemu-aarch64-static '%s%s'",
+                         strchr(output, '/') ? "" : "./", output);
+            else {
+                fprintf(stderr,
+                        "rmoxc: aarch64 binary built, but cannot run on this host\n"
+                        "  install qemu-user: sudo apt install qemu-user\n"
+                        "  binary: %s\n", output);
+                compiler_free_ast(&c);
+                free(source);
+                return 1;
+            }
+        } else {
+            snprintf(runc, sizeof runc, "'%s%s'", strchr(output, '/') ? "" : "./", output);
+        }
         int rc = system(runc);
         compiler_free_ast(&c);
         free(source);
