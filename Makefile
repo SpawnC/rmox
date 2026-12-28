@@ -13,7 +13,7 @@
 #   src/backend/lower_stmt.c  statements -> IR
 #   src/backend/opt.c       IR optimizations
 #   src/backend/priv.h      shared decls for backend units only (not a .c, not the build)
-#   src/runtime/*.c         runtime for generated programs
+#   runtime: src/backend/cute/runtime/rmox_rt.c + gc_bundle.c (linked into user bins)
 #   src/backend/cute/gc/*   standalone GC library (make gc-test)
 
 CC       ?= gcc
@@ -25,7 +25,7 @@ endif
 # absolute tree root baked in so include <stdio> works even if rmoxc is copied away
 RMOX_SRC_ROOT := $(abspath .)
 CFLAGS_COMMON := -Wall -Wextra -std=c11 -Wno-format-truncation \
-	-I src -I src/runtime -I src/backend -I src/backend/cute/include -I src/backend/cute/include/cute \
+	-I src -I src/backend -I src/backend/cute/include -I src/backend/cute/include/cute \
 	-DRMOX_SRC_ROOT=\"$(RMOX_SRC_ROOT)\"
 CFLAGS   ?= $(CFLAGS_COMMON) -O0 -g
 LDFLAGS  ?=
@@ -43,8 +43,6 @@ NCG_SRC = \
 	src/backend/cute/codegen/machine/registers.c \
 	src/backend/cute/codegen/targets/x86_64/encode.c \
 	src/backend/cute/codegen/targets/aarch64/encode.c \
-	src/backend/cute/codegen/targets/aarch64/instructions.c \
-	src/backend/cute/codegen/targets/aarch64/encoding.c \
 	src/backend/cute/codegen/targets/aarch64/calling_convention.c \
 	src/backend/cute/codegen/targets/aarch64/abi.c \
 	src/backend/cute/codegen/targets/aarch64/target.c \
