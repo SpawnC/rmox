@@ -59,6 +59,14 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
 
         case AST_VAR_DECL:
         case AST_CONST_DECL: {
+            //top-level const int is compile-time only (no function frame)
+            if (!f) {
+                if (node->kind == AST_CONST_DECL &&
+                    node->as.var_decl.init &&
+                    node->as.var_decl.init->kind == AST_INT_LIT)
+                    break;
+                break;
+            }
             const char *type_name = NULL;
             if (node->as.var_decl.decl_type && node->as.var_decl.decl_type->name)
                 type_name = node->as.var_decl.decl_type->name;
@@ -642,9 +650,9 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 v = new_vreg(f);
                 func_emit(f, IR_IMM, v, -1, -1, 0, NULL);
             }
-
-
-            if (f && f->is_gen) {
+            //any yield makes the function a generator (gen keyword optional)
+            if (f) {
+                f->is_gen = 1;
                 f->yield_labels = xrealloc(f->yield_labels, sizeof(int) * (f->yield_count + 1));
                 f->yield_labels[f->yield_count++] = resume;
             }
@@ -676,7 +684,7 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
 
         case AST_ASM:
             if (node->as.asm_stmt.code) {
-                                //prefix "!" -> emit.c prints as raw NASM, not a comment
+                                //prefix "!" marks raw asm text
                 size_t n = strlen(node->as.asm_stmt.code);
                 char *raw = xmalloc(n + 2);
                 raw[0] = '!';
@@ -880,7 +888,7 @@ bool ir_compile(Compiler *c, AstNode *program, const char *out_path) {
     }
 
     ir_optimize_module(&mod);
-    //nASM emit removed; codegen is ncg_compile_to_obj (-native only).
+    //codegen via ncg_compile_to_obj.
     (void)out_path;
     (void)c;
     ir_module_free(&mod);
