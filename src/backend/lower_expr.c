@@ -78,7 +78,8 @@ int local_get(IrFunc *f, const char *name) {
     }
     if (loc_count >= MAX_IR_LOCALS) {
         fprintf(stderr, "rmoxc: error: too many locals in function (max %d)\n", MAX_IR_LOCALS);
-        exit(1);
+        //reuse last slot rather than killing the whole process mid-lower
+        return loc_regs[MAX_IR_LOCALS - 1];
     }
     int r = new_vreg(f);
     loc_names[loc_count] = strndup_own(name, strlen(name));
@@ -1233,25 +1234,6 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 int x = lower_expr(c, m, f, node->as.call.args[0]);
                 int lo = lower_expr(c, m, f, node->as.call.args[1]);
                 int hi = lower_expr(c, m, f, node->as.call.args[2]);
-                int t1 = new_vreg(f);
-                func_emit(f, IR_CMPGT, t1, x, lo, 0, NULL);
-                int mx = new_vreg(f);
-                //select: if x>lo then x else lo  -> use branches via IR
-                //simpler: max(x,lo) then min with hi via sequential compares in arithmetic form
-                //max: (a>b)?a:b
-                {
-                    int a = x, b = lo;
-                    int gt = new_vreg(f);
-                    func_emit(f, IR_CMPGT, gt, a, b, 0, NULL);
-                    int lab_t = new_vreg(f); // misuse - use labels via IR_LABEL not available easily
-                    //emit max as: dst = a; if a < b dst = b
-                    int dst1 = new_vreg(f);
-                    func_emit(f, IR_COPY, dst1, a, -1, 0, NULL);
-                    int lt = new_vreg(f);
-                    func_emit(f, IR_CMPLT, lt, a, b, 0, NULL);
-                    //cannot branch easily without stmt lower - use call min/max if exist
-                    (void)lt; (void)dst1; (void)gt;
-                }
                 func_emit(f, IR_ARG, -1, x, -1, 0, NULL);
                 func_emit(f, IR_ARG, -1, lo, -1, 1, NULL);
                 int mxv = new_vreg(f);
@@ -2048,6 +2030,13 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             return val;
         }
         default: {
+            //unhandled expr kinds used to silently become 0 and hide bugs
+            if (c) {
+                c->error_count++;
+                c->had_error = true;
+            }
+            fprintf(stderr, "rmoxc: internal: unhandled expression kind %d in IR lower\n",
+                    node ? (int)node->kind : -1);
             int r = new_vreg(f);
             func_emit(f, IR_IMM, r, -1, -1, 0, NULL);
             return r;
