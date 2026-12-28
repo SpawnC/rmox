@@ -1,10 +1,8 @@
 //semantic.c
-
 //role: types, symbols, and name resolution.
 //builds the symbol table, checks call arity/types, GC function policy,
 //and rejects moral-error identifiers such as NULL.
 #include "compiler.h"
-
 
 Type *type_new(TypeKind kind) {
     Type *t = xmalloc(sizeof(Type));
@@ -14,6 +12,7 @@ Type *type_new(TypeKind kind) {
 }
 
 static int g_in_gc_func = 0;
+static const char *g_current_func_name = NULL;
 static int is_voidptr_type(Type *t) {
     return t && t->kind == TYPE_PTR && t->base && t->base->kind == TYPE_VOID;
 }
@@ -80,8 +79,9 @@ static int type_assignable(Type *dst, Type *src) {
     if ((dst->kind == TYPE_STRING && src->kind == TYPE_PTR) ||
         (dst->kind == TYPE_PTR && src->kind == TYPE_STRING))
         return 1;
-        //zero (int 0) -> pointer / string
-    if (src->kind == TYPE_INT && (dst->kind == TYPE_PTR || dst->kind == TYPE_STRING))
+        //zero keyword becomes int; only allow int->ptr here for null-like 0,
+    //not int->string (that caused var string s = 5)
+    if (src->kind == TYPE_INT && dst->kind == TYPE_PTR)
         return 1;
         //anonymous struct literal -> named struct
     if (dst->kind == TYPE_STRUCT && src->kind == TYPE_STRUCT) {
@@ -367,11 +367,10 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             node->type = type_new(TYPE_BOOL);
             return node->type;
         case AST_NULL:
-                        //keyword "null"/"NULL" path - moral error; use zero instead
+            //keyword null/NULL is banned; write zero instead
             diag_moral(c, node, "r5",
                 "What kind of nonsense is that? It's not 1972 anymore (use zero)");
-            node->type = type_new(TYPE_PTR);
-            node->type->base = type_new(TYPE_VOID);
+            node->type = type_new(TYPE_INT);
             return node->type;
 
         case AST_STRUCT_LIT:
@@ -416,11 +415,35 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             sym->is_used = true;
             if (sym->ir_name) node->as.name = sym->ir_name;
 
-            if (sym->kind == SYM_CONST && sym->node && sym->node->kind == AST_INT_LIT) {
-                node->kind = AST_INT_LIT;
-                node->as.int_val = sym->node->as.int_val;
-                node->type = type_new(TYPE_INT);
-                return node->type;
+            if (sym->kind == SYM_CONST && sym->node) {
+                AstNode *cn = sym->node;
+                if (cn->kind == AST_INT_LIT) {
+                    node->kind = AST_INT_LIT;
+                    node->as.int_val = cn->as.int_val;
+                    node->type = type_new(TYPE_INT);
+                    return node->type;
+                }
+                if ((cn->kind == AST_CONST_DECL || cn->kind == AST_VAR_DECL) &&
+                    cn->as.var_decl.init) {
+                    AstNode *init = cn->as.var_decl.init;
+                    if (init->kind == AST_INT_LIT) {
+                        node->kind = AST_INT_LIT;
+                        node->as.int_val = init->as.int_val;
+                        node->type = type_new(TYPE_INT);
+                        return node->type;
+                    }
+                    //const int B = -3
+                    if (init->kind == AST_UNARY && init->as.binary.op == TOK_MINUS) {
+                        AstNode *r = init->as.binary.right ? init->as.binary.right
+                                                          : init->as.binary.left;
+                        if (r && r->kind == AST_INT_LIT) {
+                            node->kind = AST_INT_LIT;
+                            node->as.int_val = -r->as.int_val;
+                            node->type = type_new(TYPE_INT);
+                            return node->type;
+                        }
+                    }
+                }
             }
             node->type = sym->type;
             return node->type;
@@ -441,6 +464,14 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
             if (node->as.binary.op == TOK_PLUS &&
                 lt && rt && lt->kind == TYPE_STRING && rt->kind == TYPE_STRING) {
                 node->type = type_new(TYPE_STRING);
+                return node->type;
+            }
+            if (node->as.binary.op == TOK_PLUS &&
+                lt && rt && (lt->kind == TYPE_STRING || rt->kind == TYPE_STRING)) {
+                diag_error(c, node, "r3",
+                    "cannot use '+' between '%s' and '%s' (string concat needs two strings)",
+                    type_name(lt), type_name(rt));
+                node->type = type_new(TYPE_ERROR);
                 return node->type;
             }
 
@@ -474,11 +505,45 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
 
             {
                 TokenType op = node->as.binary.op;
-                if (op == TOK_EQEQ || op == TOK_NEQ || op == TOK_LT || op == TOK_LTE ||
-                    op == TOK_GT || op == TOK_GTE || op == TOK_AND || op == TOK_OR) {
+                int is_cmp = (op == TOK_EQEQ || op == TOK_NEQ || op == TOK_LT || op == TOK_LTE ||
+                              op == TOK_GT || op == TOK_GTE);
+                int is_logic = (op == TOK_AND || op == TOK_OR);
+                if (is_cmp || is_logic) {
+                    if (lt && lt->kind == TYPE_STRUCT) {
+                        diag_error(c, node, "r3",
+                            "cannot compare structs with '=='/order (no value equality yet)");
+                        node->type = type_new(TYPE_ERROR);
+                        return node->type;
+                    }
+                    if (lt && rt && lt->kind == TYPE_STRING && rt->kind != TYPE_STRING) {
+                        diag_error(c, node, "r3",
+                            "cannot compare string with '%s'", type_name(rt));
+                        node->type = type_new(TYPE_ERROR);
+                        return node->type;
+                    }
+                    if (lt && rt && rt->kind == TYPE_STRING && lt->kind != TYPE_STRING) {
+                        diag_error(c, node, "r3",
+                            "cannot compare '%s' with string", type_name(lt));
+                        node->type = type_new(TYPE_ERROR);
+                        return node->type;
+                    }
                     node->type = type_new(TYPE_BOOL);
                     return node->type;
                 }
+            }
+
+            //arithmetic: int/char/enum only (not string, struct, or free bool mix as primary)
+            if (lt && (lt->kind == TYPE_STRING || lt->kind == TYPE_STRUCT)) {
+                diag_error(c, node, "r3",
+                    "operator not defined for '%s'", type_name(lt));
+                node->type = type_new(TYPE_ERROR);
+                return node->type;
+            }
+            if (rt && (rt->kind == TYPE_STRING || rt->kind == TYPE_STRUCT)) {
+                diag_error(c, node, "r3",
+                    "operator not defined for '%s'", type_name(rt));
+                node->type = type_new(TYPE_ERROR);
+                return node->type;
             }
 
             node->type = lt;
@@ -587,8 +652,78 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                 }
                 if (strcmp(name, "print") == 0 || strcmp(name, "print_int") == 0 ||
                     strcmp(name, "print_str") == 0 || strcmp(name, "printf") == 0 ||
-                    strcmp(name, "print_float") == 0 ||
+                    strcmp(name, "print_float") == 0 || strcmp(name, "print_char") == 0 ||
                     strcmp(name, "end") == 0 || strcmp(name, "error") == 0) {
+                    if (strcmp(name, "print_int") == 0 && node->as.call.arg_count >= 1) {
+                        Type *at = node->as.call.args[0] ? node->as.call.args[0]->type : NULL;
+                        if (at && at->kind != TYPE_INT && at->kind != TYPE_CHAR &&
+                            at->kind != TYPE_BOOL && at->kind != TYPE_ENUM) {
+                            diag_error(c, node, "r3",
+                                "print_int expects int-like, got '%s'", type_name(at));
+                        }
+                    }
+                    if (strcmp(name, "print_str") == 0 && node->as.call.arg_count >= 1) {
+                        Type *at = node->as.call.args[0] ? node->as.call.args[0]->type : NULL;
+                        if (at && at->kind != TYPE_STRING &&
+                            !(at->kind == TYPE_PTR && at->base && at->base->kind == TYPE_CHAR)) {
+                            diag_error(c, node, "r3",
+                                "print_str expects string, got '%s'", type_name(at));
+                        }
+                    }
+                    //print("...%int...", args): check format vs arg types/count
+                    if ((strcmp(name, "print") == 0 || strcmp(name, "printf") == 0) &&
+                        node->as.call.arg_count >= 1 &&
+                        node->as.call.args[0] &&
+                        node->as.call.args[0]->kind == AST_STRING_LIT) {
+                        const char *fmt = node->as.call.args[0]->as.str_val
+                            ? node->as.call.args[0]->as.str_val : "";
+                        int need = 0;
+                        for (const char *q = fmt; *q; q++) {
+                            if (q[0] != '%' || !q[1]) continue;
+                            if (q[1] == '%') { q++; continue; }
+                            TypeKind want = TYPE_VOID;
+                            int adv = 0;
+                            if (strncmp(q, "%int", 4) == 0) { want = TYPE_INT; adv = 4; }
+                            else if (strncmp(q, "%str", 4) == 0) { want = TYPE_STRING; adv = 4; }
+                            else if (strncmp(q, "%char", 5) == 0) { want = TYPE_INT; adv = 5; }
+                            else if (strncmp(q, "%float", 6) == 0) { want = TYPE_FLOAT; adv = 6; }
+                            else if (strncmp(q, "%d", 2) == 0) { want = TYPE_INT; adv = 2; }
+                            else if (strncmp(q, "%c", 2) == 0) { want = TYPE_INT; adv = 2; }
+                            else if (strncmp(q, "%s", 2) == 0) { want = TYPE_STRING; adv = 2; }
+                            else continue;
+                            need++;
+                            int ai = need;
+                            if (ai >= node->as.call.arg_count) {
+                                diag_error(c, node, "r3",
+                                    "print format needs argument %d (missing for specifier)", need);
+                            } else {
+                                Type *at = node->as.call.args[ai]
+                                    ? node->as.call.args[ai]->type : NULL;
+                                if (at && want == TYPE_INT) {
+                                    if (at->kind != TYPE_INT && at->kind != TYPE_CHAR &&
+                                        at->kind != TYPE_BOOL && at->kind != TYPE_ENUM)
+                                        diag_error(c, node, "r3",
+                                            "print format argument %d: expected int-like, got '%s'",
+                                            need, type_name(at));
+                                } else if (at && want == TYPE_STRING) {
+                                    if (at->kind != TYPE_STRING &&
+                                        !(at->kind == TYPE_PTR && at->base &&
+                                          (at->base->kind == TYPE_CHAR ||
+                                           at->base->kind == TYPE_VOID)))
+                                        diag_error(c, node, "r3",
+                                            "print format argument %d: expected string, got '%s'",
+                                            need, type_name(at));
+                                } else if (at && want == TYPE_FLOAT) {
+                                    if (at->kind != TYPE_FLOAT && at->kind != TYPE_DOUBLE &&
+                                        at->kind != TYPE_INT)
+                                        diag_error(c, node, "r3",
+                                            "print format argument %d: expected float, got '%s'",
+                                            need, type_name(at));
+                                }
+                            }
+                            q += adv - 1;
+                        }
+                    }
                     node->type = type_new(TYPE_VOID);
                     return node->type;
                 }
@@ -635,7 +770,20 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
                         "cannot assign to const '%s'", node->as.assign.target->as.name);
                 }
             }
+            //write into string literal / rodata is undefined
+            if (node->as.assign.target && node->as.assign.target->kind == AST_INDEX) {
+                AstNode *obj = node->as.assign.target->as.access.object;
+                if (obj && obj->kind == AST_STRING_LIT) {
+                    diag_error(c, node, "r3",
+                        "cannot write into a string literal");
+                }
+            }
             Type *tt = analyze_expr(c, node->as.assign.target);
+            //p^=x is xor-assign, not deref. use p^ = x for store through pointer
+            if (node->as.assign.op == TOK_CARET_EQ && tt && tt->kind == TYPE_PTR) {
+                diag_error(c, node, "r3",
+                    "cannot xor-assign a pointer; use 'p^ = value' to store through p");
+            }
             Type *vt = analyze_expr(c, node->as.assign.value);
             if (!type_equal(tt, vt) && tt->kind != TYPE_ERROR && vt->kind != TYPE_ERROR) {
                 int tf = tt && (tt->kind == TYPE_FLOAT || tt->kind == TYPE_DOUBLE);
@@ -717,9 +865,13 @@ static Type *analyze_expr(Compiler *c, AstNode *node) {
         }
 
         case AST_AWAIT:
-            if (node->as.ret_expr)
+            if (node->as.ret_expr) {
+                if (node->as.ret_expr->kind == AST_INT_LIT) {
+                    diag_error(c, node, "r3",
+                        "await expects a spawn handle, not a literal");
+                }
                 node->type = analyze_expr(c, node->as.ret_expr);
-            else
+            } else
                 node->type = type_new(TYPE_INT);
             return node->type;
 
@@ -809,6 +961,20 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                             type_name(ty), type_name(it));
                     }
                 }
+                //narrowing: char / bool from int literal
+                if (ty && node->as.var_decl.init->kind == AST_INT_LIT) {
+                    int64_t v = node->as.var_decl.init->as.int_val;
+                    if (ty->kind == TYPE_CHAR && (v < -128 || v > 255)) {
+                        diag_error(c, node, "r3",
+                            "char initializer %lld out of range (-128..255)",
+                            (long long)v);
+                    }
+                    if (ty->kind == TYPE_BOOL && v != 0 && v != 1) {
+                        diag_error(c, node, "r3",
+                            "bool initializer must be 0 or 1, got %lld",
+                            (long long)v);
+                    }
+                }
                                 //array length vs initializer element count
                 if (ty && ty->kind == TYPE_ARRAY && ty->array_size > 0 &&
                     node->as.var_decl.init &&
@@ -878,8 +1044,10 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             }
             int saved_tier = c->current_tier;
             int saved_gc = g_in_gc_func;
+            const char *saved_fn = g_current_func_name;
             c->current_tier = node->as.func.tier;
             g_in_gc_func = node->as.func.is_gc ? 1 : 0;
+            g_current_func_name = node->as.func.name;
             c->current_func_return = ft->return_type;
             //body may be null for .rmh prototypes
             if (node->as.func.body) {
@@ -894,23 +1062,27 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             c->current_func_return = NULL;
             c->current_tier = saved_tier;
             g_in_gc_func = saved_gc;
+            g_current_func_name = saved_fn;
             symtab_pop(&c->symbols);
             break;
         }
 
         case AST_BLOCK:
             symtab_push(&c->symbols);
-                        //pass 1: register all function signatures for mutual recursion
+            //pass 1: register function signatures for mutual recursion
+            //(skip duplicates here - AST_FUNC_DECL reports redefinition once)
             for (int i = 0; i < node->as.block.stmt_count; i++) {
                 AstNode *s = node->as.block.stmts[i];
-                if (!s || s->kind != AST_FUNC_DECL) continue;
+                if (!s || s->kind != AST_FUNC_DECL || !s->as.func.name) continue;
+                Symbol *ex = symtab_lookup(&c->symbols, s->as.func.name);
+                if (ex && ex->kind == SYM_FUNC && ex->scope_depth == c->symbols.depth)
+                    continue;
                 Type *ft = type_new(TYPE_FUNC);
                 ft->return_type = s->as.func.return_type ?
                                   s->as.func.return_type : type_new(TYPE_VOID);
                 ft->param_count = s->as.func.param_count;
                 ft->param_types = s->as.func.param_types;
-                if (s->as.func.name)
-                    symtab_insert(c, &c->symbols, s->as.func.name, SYM_FUNC, ft, s);
+                symtab_insert(c, &c->symbols, s->as.func.name, SYM_FUNC, ft, s);
             }
             for (int i = 0; i < node->as.block.stmt_count; i++)
                 analyze_stmt(c, node->as.block.stmts[i]);
@@ -1002,8 +1174,24 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             for (int i = 0; i < node->as.switch_stmt.case_count; i++) {
                 AstNode *cs = node->as.switch_stmt.cases[i];
                 if (!cs) continue;
-                if (cs->as.case_stmt.value)
+                if (cs->as.case_stmt.value) {
                     analyze_expr(c, cs->as.case_stmt.value);
+                    //duplicate case values (int literals only)
+                    if (cs->as.case_stmt.value->kind == AST_INT_LIT) {
+                        int64_t v = cs->as.case_stmt.value->as.int_val;
+                        for (int j = 0; j < i; j++) {
+                            AstNode *prev = node->as.switch_stmt.cases[j];
+                            if (prev && prev->as.case_stmt.value &&
+                                prev->as.case_stmt.value->kind == AST_INT_LIT &&
+                                prev->as.case_stmt.value->as.int_val == v) {
+                                diag_error(c, cs, "r3",
+                                    "duplicate case value %lld in switch",
+                                    (long long)v);
+                                break;
+                            }
+                        }
+                    }
+                }
                 if (cs->as.case_stmt.body)
                     analyze_stmt(c, cs->as.case_stmt.body);
             }
@@ -1022,6 +1210,17 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                     int offset = 0;
                     for (int i = 0; i < t->field_count; i++) {
                         StructField *src = &node->as.struct_decl.fields[i];
+                        if (src->name) {
+                            for (int j = 0; j < i; j++) {
+                                if (t->fields[j].name &&
+                                    strcmp(t->fields[j].name, src->name) == 0) {
+                                    diag_error(c, node, "r3",
+                                        "duplicate field '%s' in struct '%s'",
+                                        src->name, node->as.struct_decl.name);
+                                    break;
+                                }
+                            }
+                        }
                         t->fields[i].name = src->name;
                         t->fields[i].type = src->type ? src->type : type_new(TYPE_INT);
                         t->fields[i].offset = offset;
@@ -1047,6 +1246,14 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
                 for (int i = 0; i < node->as.enum_decl.variant_count; i++) {
                     EnumVariant *v = &node->as.enum_decl.variants[i];
                     if (v && v->name) {
+                        for (int j = 0; j < i; j++) {
+                            EnumVariant *prev = &node->as.enum_decl.variants[j];
+                            if (prev && prev->name && strcmp(prev->name, v->name) == 0) {
+                                diag_error(c, node, "r3",
+                                    "duplicate enum variant '%s'", v->name);
+                                break;
+                            }
+                        }
                         Type *vt = type_new(TYPE_INT);
                         AstNode *lit = xmalloc(sizeof(AstNode));
                         memset(lit, 0, sizeof(AstNode));
@@ -1063,6 +1270,22 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             Type *got = NULL;
             if (node->as.ret_expr)
                 got = analyze_expr(c, node->as.ret_expr);
+            //warn on return &local
+            if (node->as.ret_expr && node->as.ret_expr->kind == AST_UNARY &&
+                node->as.ret_expr->as.binary.op == TOK_AMP) {
+                AstNode *opnd = node->as.ret_expr->as.binary.right ?
+                    node->as.ret_expr->as.binary.right : node->as.ret_expr->as.binary.left;
+                if (opnd && opnd->kind == AST_IDENT && opnd->as.name) {
+                    Symbol *s = symtab_lookup(&c->symbols, opnd->as.name);
+                    if (s && (s->kind == SYM_VAR || s->kind == SYM_CONST) &&
+                        s->node && s->node->kind != AST_FUNC_DECL) {
+                        //heuristic: if symbol was inserted in current function scope it is local
+                        fprintf(stderr, "%s:%d:%d: warning (r7): returning address of local variable '%s'\n",
+                                c->filename ? c->filename : "<source>",
+                                node->line, node->col, opnd->as.name);
+                    }
+                }
+            }
             Type *expect = c->current_func_return;
             if (expect) {
                 if (expect->kind == TYPE_VOID) {
@@ -1118,10 +1341,27 @@ static void analyze_stmt(Compiler *c, AstNode *node) {
             break;
 
         case AST_YIELD:
-        case AST_SPAWN:
-        case AST_AWAIT:
+            if (g_current_func_name && strcmp(g_current_func_name, "main") == 0) {
+                diag_error(c, node, "r3",
+                    "yield is not allowed in main (use a separate generator function)");
+            }
             if (node->as.ret_expr)
                 analyze_expr(c, node->as.ret_expr);
+            break;
+        case AST_SPAWN:
+            if (node->as.ret_expr)
+                analyze_expr(c, node->as.ret_expr);
+            break;
+        case AST_AWAIT:
+            if (node->as.ret_expr) {
+                Type *t = analyze_expr(c, node->as.ret_expr);
+                //await of a plain int literal is almost certainly a mistake
+                if (node->as.ret_expr->kind == AST_INT_LIT) {
+                    diag_error(c, node, "r3",
+                        "await expects a spawn handle, not a literal");
+                }
+                (void)t;
+            }
             break;
 
         case AST_IMPORT:
@@ -1239,7 +1479,19 @@ bool semantic_analyze(Compiler *c, AstNode *program) {
         AstNode *d = program->as.block.stmts[i];
         if (!d || (d->kind != AST_VAR_DECL && d->kind != AST_CONST_DECL)) continue;
         AstNode *in = d->as.var_decl.init;
-        if (d->as.var_decl.is_const && in && in->kind == AST_INT_LIT) continue;
+        //allow const int = literal, including unary minus: const int B = -3
+        if (d->as.var_decl.is_const && in) {
+            if (in->kind == AST_INT_LIT) continue;
+            if (in->kind == AST_UNARY && in->as.binary.op == TOK_MINUS) {
+                AstNode *r = in->as.binary.right ? in->as.binary.right : in->as.binary.left;
+                if (r && r->kind == AST_INT_LIT) {
+                    in->kind = AST_INT_LIT;
+                    in->as.int_val = -r->as.int_val;
+                    in->type = type_new(TYPE_INT);
+                    continue;
+                }
+            }
+        }
         diag_error(c, d, "r3", "global variables are not supported yet (only 'const int' literals)");
     }
 
