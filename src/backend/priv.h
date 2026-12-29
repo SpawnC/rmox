@@ -1,4 +1,5 @@
 //priv.h
+//backend/priv.h
 #ifndef RMOX_BACKEND_PRIV_H
 #define RMOX_BACKEND_PRIV_H
 
@@ -76,3 +77,19 @@ const char *ptr_target_lookup(int vreg);
 void ptr_targets_clear(void);
 
 #endif
+extern const AstNode *user_prog;
+
+void lower_var_decl(Compiler *c, IrModule *m, IrFunc *f, AstNode *node);
+void lower_func_decl(Compiler *c, IrModule *m, AstNode *node);
+extern const Type *cur_ret_type;
+
+uint32_t float_bits_from_f64(double d);
+int local_has(const char *name);
+int ptr_offset(IrFunc *f, int ptr, int bytes);
+AstNode *struct_pointer_of(AstNode *obj);
+int checked_elem_addr(IrFunc *f, int base, int idx, int len);
+int array_len_behind_ptr(const Type *t);
+int lower_addr(Compiler *c, IrModule *m, IrFunc *f, AstNode *n);
+
+int lower_expr_binop(Compiler *c, IrModule *m, IrFunc *f, AstNode *node);
+int lower_expr_call(Compiler *c, IrModule *m, IrFunc *f, AstNode *node); 
