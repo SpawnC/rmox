@@ -20,7 +20,7 @@ Needs Linux x86-64, a C11 compiler (`gcc` or `clang`), and GNU Make.
 | `src/` | Front-end: lexer, parser, checker, semantic, driver |
 | `src/backend/` | IR, lowering, optimisations, native driver |
 | `src/backend/cute/` | Machine codegen, ELF, GC, runtime |
-| `src/runtime/` | Host-side helpers |
+| `src/backend/cute/runtime/` | Native runtime linked into user programs |
 | `examples/` | Sample programs and regression cases |
 | `docs/` | Language guide and architecture |
 | `tools/rmh/` | Local package helper |
@@ -35,6 +35,10 @@ Needs Linux x86-64, a C11 compiler (`gcc` or `clang`), and GNU Make.
 ## Coding rules (compiler C)
 
 These are strict. If you see a violation in code you touch, fix it in the same PR.
+
+### File size
+
+Prefer keeping a single `.c` under **~500 lines**. Split by concern (expr vs stmt, driver vs util) rather than dumping more into one file.
 
 ### Comments
 
