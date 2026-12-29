@@ -42,18 +42,18 @@ NCG_SRC = \
 	src/backend/cute/core/context/target.c \
 	src/backend/cute/codegen/machine/registers.c \
 	src/backend/cute/codegen/targets/x86_64/encode.c \
+	src/backend/cute/codegen/targets/x86_64/registers.c \
+	src/backend/cute/codegen/targets/x86_64/abi.c \
 	src/backend/cute/codegen/targets/aarch64/encode.c \
 	src/backend/cute/codegen/targets/aarch64/calling_convention.c \
 	src/backend/cute/codegen/targets/aarch64/abi.c \
-	src/backend/cute/codegen/targets/aarch64/target.c \
 	src/backend/cute/codegen/targets/aarch64/registers.c \
+	src/backend/cute/codegen/targets/aarch64/target.c \
 	src/backend/cute/codegen/machine/target_dispatch.c \
 	src/backend/cute/codegen/targets/x86_64/target.c \
 	src/backend/cute/codegen/machine/patches.c \
 	src/backend/cute/codegen/machine/regalloc.c \
 	src/backend/cute/codegen/machine/instruction.c \
-	src/backend/cute/codegen/targets/x86_64/registers.c \
-	src/backend/cute/codegen/targets/x86_64/abi.c \
 	src/backend/cute/codegen/codegen.c \
 	src/backend/cute/codegen/lowering/lower.c \
 	src/backend/cute/codegen/lowering/asm_native.c \
@@ -74,13 +74,29 @@ NCG_SRC = \
 
 SRC = \
 	src/main.c \
+	src/util.c \
+	src/import_resolve.c \
+	src/paths.c \
+	src/diag.c \
 	src/lexer.c \
-	src/parser.c \
+	src/parser/util.c \
+	src/parser/type.c \
+	src/parser/expr.c \
+	src/parser/stmt.c \
+	src/parser/decl.c \
 	src/checker.c \
-	src/semantic.c \
+	src/semantic/core.c \
+	src/semantic/expr.c \
+	src/semantic/stmt.c \
 	src/backend/ir.c \
-	src/backend/lower_expr.c \
-	src/backend/lower_stmt.c \
+	src/backend/lower/lower_expr.c \
+	src/backend/lower/lower_call.c \
+	src/backend/lower/lower_binop.c \
+	src/backend/lower/lower_support.c \
+	src/backend/lower/lower_stmt.c \
+	src/backend/lower/lower_func.c \
+	src/backend/lower/lower_var.c \
+	src/backend/lower/ir_driver.c \
 	src/backend/opt.c \
 	src/backend/ncg_native.c \
 	$(NCG_SRC)
@@ -123,8 +139,8 @@ release:
 	$(CC) $(CFLAGS) -c $< -o $@
 
 # header deps (coarse but enough)
-src/main.o src/lexer.o src/parser.o src/checker.o src/semantic.o: src/compiler.h
-src/backend/ir.o src/backend/lower_expr.o src/backend/lower_stmt.o src/backend/opt.o: \
+src/main.o src/lexer.o src/parser/util.o src/checker.o src/semantic/core.o: src/compiler.h
+src/backend/ir.o src/backend/lower_expr.o src/backend/lower_support.o src/backend/lower_stmt.o src/backend/opt.o: \
 	src/compiler.h src/ir.h src/backend/priv.h
 
 gc-test:
@@ -164,4 +180,4 @@ bin: rmoxc
 # cross-build aarch64 host rmoxc (needs gcc-aarch64-linux-gnu)
 bin-aarch64:
 	@command -v aarch64-linux-gnu-gcc >/dev/null || { echo "install gcc-aarch64-linux-gnu"; exit 1; }
-	bash tools/build_aarch64_bin.sh
+	bash tools/build_aarch64_bin.sh 
