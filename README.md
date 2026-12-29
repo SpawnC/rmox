@@ -1,4 +1,3 @@
-
 <p align="center">
   <img src="assets/logo.svg" alt="rMox programming language logo" width="720">
 </p>
@@ -93,6 +92,34 @@ The currently documented build environment is:
 - A working system linker/toolchain
 
 AArch64 object generation is supported. Running AArch64 binaries on an x86-64 host requires an appropriate cross-toolchain or target environment.
+
+
+## Prebuilt binaries
+
+If you do not want to build the compiler from source, download a ready `rmoxc` for your machine from the companion binary repository:
+
+| Host | Download |
+|------|----------|
+| **Linux x86-64** | [rmoxc](https://github.com/SpawnC/rMoxbin/raw/main/x86_64/rmoxc) |
+| **Linux AArch64** | [rmoxc](https://github.com/SpawnC/rMoxbin/raw/main/aarch64/rmoxc) |
+
+```bash
+# example: x86-64
+curl -L -o rmoxc https://github.com/SpawnC/rMoxbin/raw/main/x86_64/rmoxc
+chmod +x rmoxc
+./rmoxc --help
+```
+
+```bash
+# example: AArch64
+curl -L -o rmoxc https://github.com/SpawnC/rMoxbin/raw/main/aarch64/rmoxc
+chmod +x rmoxc
+./rmoxc --help
+```
+
+These binaries are the compiler host builds (the machine that runs `rmoxc`). Cross-compiling user programs is separate: `./rmoxc file.rmx -target aarch64` still needs a cross linker on x86 hosts — see [NATIVE.md](docs/NATIVE.md).
+
+Repo: [SpawnC/rMoxbin](https://github.com/SpawnC/rMoxbin).
 
 ## Build from source
 
