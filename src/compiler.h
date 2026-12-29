@@ -570,6 +570,7 @@ void diag_moral(Compiler *c, AstNode *node, const char *code, const char *msg);
 
 char *strndup_own(const char *s, size_t n);
 void *xmalloc(size_t size);
+char *read_file(const char *path);
 void *xrealloc(void *ptr, size_t size);
 
 
