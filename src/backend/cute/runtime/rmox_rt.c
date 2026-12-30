@@ -1,15 +1,11 @@
 //rmox_rt.c
 
 //role: C runtime linked into compiled programs.
-//print, traps, str_concat, async stubs, generator-adjacent helpers.
+//traps, str helpers, async/spawn stubs; print* in stdlibc/stdio.c.
 //native objects are pure code+rodata, so we link this C file
 //instead and keep the same symbol names the IR expects.
 
 //expose POSIX under -std=c11
-#ifndef _DEFAULT_SOURCE
-#define _DEFAULT_SOURCE 1
-#endif
-
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1
 #endif
@@ -25,6 +21,10 @@
 #include <sys/mman.h>
 
 void panic(const char *msg);
+
+//print* live in src/stdlibc/stdio.c (linked when include <stdio> or nm sees print*)
+
+//--- exit / panic ---
 
 void __rmox_exit(int64_t code) {
     exit((int)code);
@@ -271,7 +271,6 @@ void assert(long cond) {
 
 //float args from IR arrive in the integer register (bits of f32),
 //not necessarily in xmm0, so accept uint32 payload.
-//print* moved to src/stdlibc/stdio.c (include <stdio>)
 
 char *input(void) {
     char *dst = __rmox_strbuf_ptr();
