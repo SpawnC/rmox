@@ -12,21 +12,21 @@ Pipeline: source → IR → machine code → ELF → link.
 
 ```text
 source.rmx
-  → lexer / parser / checker / semantic
-  → IR (src/backend/ir.c, lower_expr/stmt, opt)
+  → lexer / parser/ / checker / semantic/
+  → IR (backend/ir.c, backend/lower/*, opt.c)
   → ncg_native.c
-       lower.c (+ regalloc)
+       cute/codegen/lowering (+ regalloc)
        encode(target x86_64 | aarch64)
        ELF .o
-  → gcc links .o + rmox_rt.c + gc_bundle.c
+  → gcc links .o + cute/runtime/rmox_rt.c + cute/gc_bundle.c
 ```
 
 ## Source layout (backend)
 
 ```text
 src/backend/
-  ir.c lower_*.c opt.c
-  ncg_native.c
+  ir.c  opt.c  ncg_native.c  priv.h
+  lower/
   cute/
     codegen/
       lowering/
@@ -47,7 +47,7 @@ src/backend/
 
 ## Register allocation
 
-`machine/regalloc.c` — linear-scan with stack homes; phys assignment when `RMOX_RA=1`.
+`cute/codegen/machine/regalloc.c` — linear-scan with stack homes; phys assignment when `RMOX_RA=1`.
 
 ## Object files
 
