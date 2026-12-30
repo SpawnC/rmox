@@ -66,7 +66,7 @@ func main() -> int {
 }
 ```
 
-Parameters and return type are explicit. `-> void` or omit body side-effects only when the return type is void-style as defined by the compiler.
+Parameters and the return type are always written. Use `-> void` for functions that return nothing; a body is still required.
 
 ## Control flow
 
