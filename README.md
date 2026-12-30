@@ -246,6 +246,12 @@ The CI workflow also builds the compiler on Ubuntu and runs a smoke test. The ga
 make gc-test
 ```
 
+The native constant folder has a separate UBSan regression target:
+
+```bash
+make constfold-test
+```
+
 ## Documentation
 
 - [Language guide](docs/LanguageGuide.md) — syntax, types, language constructs, and standard-library usage.

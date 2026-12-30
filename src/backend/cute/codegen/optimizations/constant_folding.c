@@ -40,6 +40,7 @@ static void kill_all(CfEntry *t, int n) {
     for (int i = 0; i < n; i++) t[i].used = 0;
 }
 
+//preserve an operation when folding would overflow signed c arithmetic.
 int ncg_constfold_run(NcgInst *insts, int n) {
     if (!insts || n <= 0) return n;
     CfEntry tab[CF_TRACK];
@@ -77,8 +78,9 @@ int ncg_constfold_run(NcgInst *insts, int n) {
             }
             case NCG_OP_ADD_RI: {
                 CfEntry *e = find(tab, CF_TRACK, in.dst);
-                if (e) {
-                    e->val += in.imm;
+                int64_t value;
+                if (e && !__builtin_add_overflow(e->val, in.imm, &value)) {
+                    e->val = value;
                     in.op = NCG_OP_MOV_RI;
                     in.imm = e->val;
                 } else kill(tab, CF_TRACK, in.dst);
@@ -87,8 +89,9 @@ int ncg_constfold_run(NcgInst *insts, int n) {
             }
             case NCG_OP_SUB_RI: {
                 CfEntry *e = find(tab, CF_TRACK, in.dst);
-                if (e) {
-                    e->val -= in.imm;
+                int64_t value;
+                if (e && !__builtin_sub_overflow(e->val, in.imm, &value)) {
+                    e->val = value;
                     in.op = NCG_OP_MOV_RI;
                     in.imm = e->val;
                 } else kill(tab, CF_TRACK, in.dst);
@@ -98,8 +101,9 @@ int ncg_constfold_run(NcgInst *insts, int n) {
             case NCG_OP_ADD_RR: {
                 CfEntry *d = find(tab, CF_TRACK, in.dst);
                 CfEntry *s = find(tab, CF_TRACK, in.src);
-                if (d && s) {
-                    d->val += s->val;
+                int64_t value;
+                if (d && s && !__builtin_add_overflow(d->val, s->val, &value)) {
+                    d->val = value;
                     in.op = NCG_OP_MOV_RI;
                     in.imm = d->val;
                     in.src = 0;
@@ -110,8 +114,9 @@ int ncg_constfold_run(NcgInst *insts, int n) {
             case NCG_OP_SUB_RR: {
                 CfEntry *d = find(tab, CF_TRACK, in.dst);
                 CfEntry *s = find(tab, CF_TRACK, in.src);
-                if (d && s) {
-                    d->val -= s->val;
+                int64_t value;
+                if (d && s && !__builtin_sub_overflow(d->val, s->val, &value)) {
+                    d->val = value;
                     in.op = NCG_OP_MOV_RI;
                     in.imm = d->val;
                     in.src = 0;
@@ -122,8 +127,9 @@ int ncg_constfold_run(NcgInst *insts, int n) {
             case NCG_OP_IMUL_RR: {
                 CfEntry *d = find(tab, CF_TRACK, in.dst);
                 CfEntry *s = find(tab, CF_TRACK, in.src);
-                if (d && s) {
-                    d->val *= s->val;
+                int64_t value;
+                if (d && s && !__builtin_mul_overflow(d->val, s->val, &value)) {
+                    d->val = value;
                     in.op = NCG_OP_MOV_RI;
                     in.imm = d->val;
                     in.src = 0;
@@ -177,7 +183,7 @@ int ncg_constfold_run(NcgInst *insts, int n) {
             }
             case NCG_OP_NEG: {
                 CfEntry *d = find(tab, CF_TRACK, in.dst);
-                if (d) {
+                if (d && d->val != INT64_MIN) {
                     d->val = -d->val;
                     in.op = NCG_OP_MOV_RI;
                     in.imm = d->val;
@@ -197,7 +203,8 @@ int ncg_constfold_run(NcgInst *insts, int n) {
             }
             case NCG_OP_SHL_RI: {
                 CfEntry *d = find(tab, CF_TRACK, in.dst);
-                if (d && in.imm >= 0 && in.imm < 64) {
+                if (d && in.imm >= 0 && in.imm < 64 && d->val >= 0 &&
+                    d->val <= (INT64_MAX >> (int)in.imm)) {
                     d->val <<= (int)in.imm;
                     in.op = NCG_OP_MOV_RI;
                     in.imm = d->val;
