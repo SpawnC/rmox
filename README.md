@@ -1,3 +1,4 @@
+
 <p align="center">
   <img src="assets/logo.svg" alt="rMox programming language logo" width="720">
 </p>
@@ -196,7 +197,7 @@ A source file can import a module by name:
 import "util";
 ```
 
-Package lookup can use the importing file's directory, `RMOX_PATH`, `deps/`, `RMOX_DEPS`, and paths configured in `rmox.toml`.
+Package lookup can use the importing file's directory, `RMOX_PATH`, `lib/`, `deps/`, `RMOX_DEPS`, and paths configured in `rmox.toml`.
 
 For additional package directories, set:
 
@@ -221,12 +222,20 @@ See the [`rmh` documentation](tools/rmh/README.md) for installation and command 
 
 ## Examples
 
-The [`examples/`](examples/) directory contains small programs covering arithmetic, arrays, functions, control flow, strings, native compilation, and garbage-collection examples.
+The [`examples/`](examples/) tree:
 
-For a quick first test:
+| Path | Content |
+|------|---------|
+| `examples/*.rmx` | small programs (arith, arrays, control flow, strings, …) |
+| `examples/native/` | native-codegen smoke cases |
+| `examples/gc/` | GC-related programs |
+| `examples/hard/` | heavier stress cases |
+| `examples/rmh/` | `.rmh` header + import demo |
 
 ```bash
 ./rmoxc examples/e_hello.rmx -run
+./rmoxc examples/gc/g_basic.rmx -run
+./rmoxc examples/native/n_fib.rmx -run
 ```
 
 ## Tests
