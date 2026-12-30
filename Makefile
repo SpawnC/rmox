@@ -119,12 +119,12 @@ GC_SRC = \
 	src/backend/cute/gc/debug.c \
 	src/backend/cute/gc/selftest.c
 
-.PHONY: all clean test dist fast release gc-test help bin
+.PHONY: all clean test dist fast release gc-test constfold-test help bin
 
 all: rmoxc
 
 help:
-	@echo "targets: all | fast | release | test | gc-test | clean | dist"
+	@echo "targets: all | fast | release | test | gc-test | constfold-test | clean | dist"
 	@echo "rmoxc: native cute backend + optional make gc-test"
 
 rmoxc: $(OBJ)
@@ -146,6 +146,18 @@ gc-test:
 	$(CC) $(CFLAGS_COMMON) -I src/backend/cute/gc -O0 -DGC_SELFTEST_MAIN \
 		-o /tmp/gc_selftest $(GC_SRC)
 	/tmp/gc_selftest
+
+
+# Exercise signed boundary cases in the native constant folder.
+constfold-test:
+	@set -eu; \
+	exe=$$(mktemp /tmp/rmox-constfold.XXXXXX); \
+	trap 'rm -f "$$exe"' EXIT; \
+	$(CC) $(CFLAGS_COMMON) -O2 -fsanitize=undefined -fno-sanitize-recover=undefined \
+		tests/constant_folding_overflow.c src/backend/cute/codegen/optimizations/constant_folding.c -o "$$exe"; \
+	for name in add_imm sub_imm add_reg sub_reg mul_reg neg shl_overflow shl_negative normal; do \
+		printf '%s: ' "$$name"; "$$exe" "$$name"; \
+	done
 
 
 clean:
