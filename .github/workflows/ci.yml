@@ -23,3 +23,9 @@ jobs:
           ./rmoxc /tmp/smoke.rmx -o /tmp/smoke
           out=$(/tmp/smoke)
           test "$out" = "7"
+      - name: Example regression tests
+        run: make test
+      - name: Garbage collector self-test
+        run: make gc-test
+      - name: Constant folding regression tests
+        run: make constfold-test
