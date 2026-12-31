@@ -16,8 +16,8 @@
 #include <stdarg.h>
 
 #define RMOX_VERSION_MAJOR 2
-#define RMOX_VERSION_MINOR 6
-#define RMOX_VERSION_STRING "2.6"
+#define RMOX_VERSION_MINOR 7
+#define RMOX_VERSION_STRING "2.7"
 
 
 typedef enum {
@@ -96,6 +96,8 @@ typedef enum {
 
 
     TOK_INT,
+    TOK_I8, TOK_I16, TOK_I32, TOK_I64,
+    TOK_U8, TOK_U16, TOK_U32, TOK_U64,
     TOK_DOUBLE,
     TOK_FLOAT,
     TOK_CHAR,
@@ -201,6 +203,8 @@ typedef struct EnumVariant EnumVariant;
 
 struct Type {
     TypeKind kind;
+    int width;       //bits for integer kinds: 8/16/32/64; 0 means default (64 for int)
+    int is_unsigned; //1 = u8..u64
     Type *base;
     int array_size;
     Type *key_type;
