@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>Release 2.6</strong> · <strong>Linux</strong> · <strong>x86-64 / AArch64 code generation</strong> · <strong>MIT License</strong>
+  <strong>Release 2.7</strong> · <strong>Linux</strong> · <strong>x86-64 / AArch64 code generation</strong> · <strong>MIT License</strong>
 </p>
 
 ---
@@ -23,7 +23,7 @@ The project is developed independently. This repository contains the compiler, n
 
 - **Native compilation:** source → frontend → IR → machine code → ELF → link.
 - **Two code-generation targets:** x86-64 and AArch64.
-- **Explicit types:** variables, function parameters, and return types are declared.
+- **Explicit types:** variables, function parameters, and return types are declared; fixed-width integers `i8`…`u64`.
 - **Low-level building blocks:** pointers, fixed-size arrays, structs, enums, and function pointers.
 - **Memory control:** manual allocation by default, with optional garbage-collected `gc func` regions.
 - **Modules and headers:** `import`, `include`, and `.rmh` function-prototype headers.
@@ -57,7 +57,7 @@ Save this as `hello.rmx`, then compile and run it:
 
 | Area | Current capabilities |
 |---|---|
-| Built-in types | `int`, `bool`, `char`, `string`, `float`, `void` |
+| Built-in types | `int` (=`i64`), `i8`/`i16`/`i32`/`i64`, `u8`/`u16`/`u32`/`u64`, `bool`, `char`, `string`, `float`, `void` |
 | Compound types | `ptr[T]`, fixed-size `array T [N]`, `any`, `voidptr` |
 | User-defined types | `struct`, `enum` |
 | Functions | Explicit parameter and return types; function pointers |
@@ -227,6 +227,7 @@ The [`examples/`](examples/) tree:
 | Path | Content |
 |------|---------|
 | `examples/*.rmx` | small programs (arith, arrays, control flow, strings, …) |
+| `examples/native/` | native-codegen smoke cases |
 | `examples/gc/` | GC-related programs |
 | `examples/hard/` | heavier stress cases |
 | `examples/rmh/` | `.rmh` header + import demo |
@@ -248,9 +249,7 @@ bash ./test.sh
 
 The test script compiles example programs and checks the output of selected golden tests.
 
-The CI workflow builds the compiler on Ubuntu, runs the smoke test and example regression tests, and runs both self-test targets below. AArch64 execution tests in the example suite are optional when the cross-compiler or QEMU is not installed.
-
-The garbage collector has a separate self-test target:
+The CI workflow also builds the compiler on Ubuntu and runs a smoke test. The garbage collector has a separate self-test target:
 
 ```bash
 make gc-test
@@ -287,6 +286,7 @@ Contributions, bug reports, and feature suggestions are welcome.
 
 | Version | Highlights |
 |---|---|
+| **2.7** | Fixed-width integers `i8`…`i64` / `u8`…`u64`; compound assign / `++` side effects fixed once |
 | **2.6** | `.rmh` headers, `include`, and function prototypes |
 | **2.5** | AArch64 target and linear-scan register allocation |
 | **2.4** | x86 encoder under `targets/x86_64/` |
