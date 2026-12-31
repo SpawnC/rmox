@@ -249,7 +249,9 @@ bash ./test.sh
 
 The test script compiles example programs and checks the output of selected golden tests.
 
-The CI workflow also builds the compiler on Ubuntu and runs a smoke test. The garbage collector has a separate self-test target:
+The CI workflow builds the compiler on Ubuntu, runs the smoke test and example regression tests, and runs both self-test targets below. AArch64 execution tests in the example suite are optional when the cross-compiler or QEMU is not installed.
+
+The garbage collector has a separate self-test target:
 
 ```bash
 make gc-test
