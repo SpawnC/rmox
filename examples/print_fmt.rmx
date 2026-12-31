@@ -1,0 +1,12 @@
+func main() -> int {
+    var int a = 10;
+    var int b = 3;
+    print("%int %int %int %int %int\n", a + b, a - b, a * b, a / b, a % b);
+    print("answer=%int\n", 42);
+    print("hi %str\n", "rmox");
+    print_int(1);
+    print(" ");
+    print_int(2);
+    print("\n");
+    return 0;
+}
