@@ -1,0 +1,13 @@
+//g_basic.rmx
+gc func work() -> int {
+    var int n = 0;
+    gc_collect();
+    n = n + 1;
+    return n;
+}
+
+func main() -> int {
+    print_int(work());
+    print("\n");
+    return 0;
+}
