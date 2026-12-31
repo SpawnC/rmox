@@ -1,0 +1,14 @@
+//h_manyargs.rmx
+func fold6(int a, int b, int c, int d, int e, int f) -> int {
+    return a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6;
+}
+func chain(int x) -> int {
+    return fold6(x, x + 1, x + 2, x + 3, x + 4, x + 5);
+}
+func main() -> int {
+    print_int(chain(1));
+    print(" ");
+    print_int(chain(10));
+    print("\n");
+    return 0;
+}
