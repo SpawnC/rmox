@@ -1,0 +1,21 @@
+//h_matual.rmx
+func parity_sum(int n) -> int {
+    var int s = 0;
+    var int i = 0;
+    while (i < n) {
+        var int x = i;
+        var int even = 1;
+        while (x > 0) {
+            even = 1 - even;
+            x = x - 1;
+        }
+        if (even != 0) { s = s + i; }
+        i = i + 1;
+    }
+    return s;
+}
+func main() -> int {
+    print_int(parity_sum(30));
+    print("\n");
+    return 0;
+}
