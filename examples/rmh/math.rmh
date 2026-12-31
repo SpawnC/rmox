@@ -1,0 +1,4 @@
+//math.rmh
+func abs(int x) -> int;
+func math_max(int a, int b) -> int;
+func math_min(int a, int b) -> int;
