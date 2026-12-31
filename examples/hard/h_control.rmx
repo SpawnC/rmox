@@ -1,0 +1,23 @@
+//h_control.rmx
+func clamp_sum(int n, int limit) -> int {
+    var int s = 0;
+    var int i = 1;
+    var int j = 0;
+    while (i <= n) {
+        j = 0;
+        while (j < i) {
+            s = s + 1;
+            if (s >= limit) { return s; }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return s;
+}
+func main() -> int {
+    print_int(clamp_sum(20, 50));
+    print(" ");
+    print_int(clamp_sum(20, 500));
+    print("\n");
+    return 0;
+}
