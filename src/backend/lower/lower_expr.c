@@ -76,10 +76,19 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
         }
         case AST_SIZEOF: {
             long long sz = 8;
-            Type *t = node->type;
+            Type *t = NULL;
+            if (node->as.binary.left && node->as.binary.left->type)
+                t = node->as.binary.left->type;
+            else
+                t = node->type;
             if (t) {
                 switch (t->kind) {
                     case TYPE_CHAR: case TYPE_BOOL: sz = 1; break;
+                    case TYPE_INT: {
+                        int w = t->width > 0 ? t->width : 64;
+                        sz = (w + 7) / 8;
+                        break;
+                    }
                     case TYPE_FLOAT: sz = 4; break;
                     case TYPE_STRUCT:
                         sz = t->field_count > 0 ? (long long)t->field_count * 8 : 8;
@@ -494,4 +503,4 @@ int lower_expr(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             return r;
         }
     }
-}
+} 
