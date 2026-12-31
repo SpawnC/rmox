@@ -1,0 +1,16 @@
+//g_keep.rmx
+gc func fill() -> int {
+    var int i = 0;
+    while (i < 100) {
+        gc_alloc(32);
+        i = i + 1;
+    }
+    gc_collect();
+    return i;
+}
+
+func main() -> int {
+    print_int(fill());
+    print("\n");
+    return 0;
+}
