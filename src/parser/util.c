@@ -245,16 +245,33 @@ AstNode *node_ident(const char *start, int len, int line, int col) {
 
 
 Type *type_from_token(TokenType t) {
+    Type *ty;
     switch (t) {
-        case TOK_INT:    return type_new(TYPE_INT);
+        case TOK_INT:
+            ty = type_new(TYPE_INT); ty->width = 64; ty->is_unsigned = 0; return ty;
+        case TOK_I8:
+            ty = type_new(TYPE_INT); ty->width = 8;  ty->is_unsigned = 0; return ty;
+        case TOK_I16:
+            ty = type_new(TYPE_INT); ty->width = 16; ty->is_unsigned = 0; return ty;
+        case TOK_I32:
+            ty = type_new(TYPE_INT); ty->width = 32; ty->is_unsigned = 0; return ty;
+        case TOK_I64:
+            ty = type_new(TYPE_INT); ty->width = 64; ty->is_unsigned = 0; return ty;
+        case TOK_U8:
+            ty = type_new(TYPE_INT); ty->width = 8;  ty->is_unsigned = 1; return ty;
+        case TOK_U16:
+            ty = type_new(TYPE_INT); ty->width = 16; ty->is_unsigned = 1; return ty;
+        case TOK_U32:
+            ty = type_new(TYPE_INT); ty->width = 32; ty->is_unsigned = 1; return ty;
+        case TOK_U64:
+            ty = type_new(TYPE_INT); ty->width = 64; ty->is_unsigned = 1; return ty;
         case TOK_DOUBLE: return type_new(TYPE_DOUBLE);
         case TOK_FLOAT:  return type_new(TYPE_FLOAT);
         case TOK_CHAR:   return type_new(TYPE_CHAR);
         case TOK_BOOL:   return type_new(TYPE_BOOL);
         case TOK_VOID:   return type_new(TYPE_VOID);
         case TOK_STRING: return type_new(TYPE_STRING);
-        case TOK_AUTO:   return type_new(TYPE_AUTO);
-        default:         return NULL;
+        default:         return type_new(TYPE_ERROR);
     }
 }
 
