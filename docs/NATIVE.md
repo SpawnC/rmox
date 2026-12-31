@@ -70,6 +70,17 @@ Linear-scan allocator: `src/backend/cute/codegen/machine/regalloc.c`.
 - Virtual registers have stack homes so arrays stay contiguous.
 - Phys regs when `RMOX_RA=1`.
 
+To compare the two modes on deterministic host examples:
+
+```bash
+make
+bash tests/ra_differential.sh
+```
+
+Both modes must compile and exit successfully with byte-identical stdout and
+stderr. The script prints its fresh output directory for inspection. It is a
+host differential check, not a replacement for the existing golden tests.
+
 ## GC
 
 Optional: mark `gc func`. Manual free of GC objects inside a `gc func` is an error.
