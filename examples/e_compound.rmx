@@ -1,0 +1,43 @@
+struct P {
+    int x;
+}
+
+func idx() -> int {
+    print("i ");
+    return 0;
+}
+
+func main() -> int {
+    var array int [3] a = {10, 20, 30};
+    var int i = 0;
+    a[idx()] += 1;
+    a[i++] += 1;
+    a[i++]++;
+    ++a[i++];
+    print_int(a[0]);
+    print(" ");
+    print_int(a[1]);
+    print(" ");
+    print_int(a[2]);
+    print(" ");
+    print_int(i);
+    var P p;
+    p.x = 5;
+    var ptr[P] q = &p;
+    var int j = 0;
+    q.x += ++j;
+    print(" ");
+    print_int(p.x);
+    print_int(j);
+    for (j = 0; j < 2; j++) {
+        defer a[i++ - 3] += 100;
+    }
+    print(" ");
+    print_int(a[0]);
+    print(" ");
+    print_int(a[1]);
+    print(" ");
+    print_int(i);
+    print("\n");
+    return 0;
+}
