@@ -95,6 +95,8 @@ SRC = \
 	src/backend/lower/lower_stmt.c \
 	src/backend/lower/lower_func.c \
 	src/backend/lower/lower_var.c \
+	src/backend/lower/lower_assign.c \
+	src/backend/lower/lower_lvalue.c \
 	src/backend/lower/ir_driver.c \
 	src/backend/opt.c \
 	src/backend/ncg_native.c \
@@ -139,7 +141,7 @@ release:
 
 # header deps (coarse but enough)
 src/main.o src/lexer.o src/parser/util.o src/checker.o src/semantic/core.o: src/compiler.h
-src/backend/ir.o src/backend/lower/lower_expr.o src/backend/lower/lower_support.o src/backend/lower/lower_stmt.o src/backend/opt.o: \
+src/backend/ir.o src/backend/lower/lower_expr.o src/backend/lower/lower_support.o src/backend/lower/lower_stmt.o src/backend/lower/lower_assign.o src/backend/lower/lower_lvalue.o src/backend/opt.o: \
 	src/compiler.h src/ir.h src/backend/priv.h
 
 gc-test:
