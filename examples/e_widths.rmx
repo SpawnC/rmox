@@ -1,0 +1,25 @@
+func main() -> int {
+    var i8  a = -1;
+    var u8  b = 255;
+    var i16 c = -1000;
+    var u32 d = 4000000000;
+    var i64 e = -1;
+    var int f = 42;
+    print_int(sizeof(a));
+    print(" ");
+    print_int(sizeof(b));
+    print(" ");
+    print_int(sizeof(c));
+    print(" ");
+    print_int(sizeof(d));
+    print(" ");
+    print_int(sizeof(e));
+    print(" ");
+    print_int(sizeof(f));
+    print(" ");
+    print_int(a);
+    print(" ");
+    print_int(b);
+    print("\n");
+    return 0;
+}
