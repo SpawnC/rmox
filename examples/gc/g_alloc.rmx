@@ -1,0 +1,16 @@
+//g_alloc.rmx
+gc func alloc_loop() -> int {
+    var int i = 0;
+    while (i < 50) {
+        gc_alloc(64);
+        i = i + 1;
+    }
+    gc_collect();
+    return i;
+}
+
+func main() -> int {
+    print_int(alloc_loop());
+    print("\n");
+    return 0;
+}
