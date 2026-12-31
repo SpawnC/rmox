@@ -29,7 +29,9 @@ var ptr[int] p = &n;
 
 | Type | Notes |
 |------|--------|
-| `int` | 64-bit signed |
+| `int` | 64-bit signed (alias of `i64`) |
+| `i8` `i16` `i32` `i64` | signed fixed width |
+| `u8` `u16` `u32` `u64` | unsigned fixed width |
 | `bool` | `true` / `false` |
 | `char` | byte character |
 | `float` | IEEE-754 binary32 in codegen (stored as 32-bit bits; literals parsed as f64 then narrowed) |
