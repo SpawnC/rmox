@@ -38,7 +38,7 @@ These are strict. If you see a violation in code you touch, fix it in the same P
 
 ### File size
 
-Prefer keeping a single `.c` under **~500 lines**. Split by concern (expr vs stmt, driver vs util) rather than dumping more into one file.
+Prefer keeping a single `.c` under **~500-800 lines**. Split by concern (expr vs stmt, driver vs util) rather than dumping more into one file.
 
 ### Comments
 
