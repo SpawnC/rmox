@@ -1,9 +1,6 @@
 //core.c
-//symtab, type assignability, shared semantic state.
-
-//role: types, symbols, and name resolution.
-//builds the symbol table, checks call arity/types, GC function policy,
-//and rejects moral-error identifiers such as NULL.
+//symtab, type_assignable, shared semantic state.
+//moral-error identifiers (e.g. NULL) rejected from core helpers.
 #include "../compiler.h"
 #include "internal.h"
 
@@ -12,7 +9,16 @@ Type *type_new(TypeKind kind) {
     Type *t = xmalloc(sizeof(Type));
     memset(t, 0, sizeof(Type));
     t->kind = kind;
+    if (kind == TYPE_INT) t->width = 64;
     return t;
+}
+
+//normalized integer width in bits (int defaults to 64)
+int type_int_width(const Type *t) {
+    if (!t) return 64;
+    if (t->kind == TYPE_CHAR || t->kind == TYPE_BOOL) return 8;
+    if (t->kind != TYPE_INT) return 64;
+    return t->width > 0 ? t->width : 64;
 }
 
 int g_in_gc_func = 0;
@@ -62,8 +68,11 @@ bool type_equal(Type *a, Type *b) {
         case TYPE_STRUCT:
         case TYPE_ENUM:
             if (a->name && b->name) return strcmp(a->name, b->name) == 0;
-                        //unnamed: equal only if same pointer identity
+            //unnamed: equal only if same pointer identity
             return a == b;
+        case TYPE_INT:
+            return type_int_width(a) == type_int_width(b) &&
+                   (a->is_unsigned != 0) == (b->is_unsigned != 0);
         default:
             return true;
     }
@@ -124,7 +133,18 @@ const char *type_name(Type *t) {
     if (!t) return "<null>";
     switch (t->kind) {
         case TYPE_VOID:   return "void";
-        case TYPE_INT:    return "int";
+        case TYPE_INT:
+            if (t->is_unsigned) {
+                if (t->width == 8) return "u8";
+                if (t->width == 16) return "u16";
+                if (t->width == 32) return "u32";
+                return "u64";
+            }
+            if (t->width == 8) return "i8";
+            if (t->width == 16) return "i16";
+            if (t->width == 32) return "i32";
+            if (t->width == 64) return "i64";
+            return "int";
         case TYPE_DOUBLE: return "double";
         case TYPE_FLOAT:  return "float";
         case TYPE_CHAR:   return "char";
