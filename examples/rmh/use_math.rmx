@@ -1,0 +1,33 @@
+//use_math.rmx
+include "math"
+
+func abs(int x) -> int {
+    if (x < 0) {
+        return 0 - x;
+    }
+    return x;
+}
+
+func math_max(int a, int b) -> int {
+    if (a > b) {
+        return a;
+    }
+    return b;
+}
+
+func math_min(int a, int b) -> int {
+    if (a < b) {
+        return a;
+    }
+    return b;
+}
+
+func main() -> int {
+    print_int(abs(0 - 5));
+    print(" ");
+    print_int(math_max(3, 9));
+    print(" ");
+    print_int(math_min(3, 9));
+    print("\n");
+    return 0;
+}
