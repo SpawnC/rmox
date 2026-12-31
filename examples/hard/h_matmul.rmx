@@ -1,0 +1,37 @@
+//h_matmul.rmx
+func idx(int r, int c) -> int { return r * 3 + c; }
+func main() -> int {
+    var array int[9] A;
+    var array int[9] B;
+    var array int[9] C;
+    var int i = 0;
+    while (i < 9) {
+        A[i] = i + 1;
+        B[i] = 9 - i;
+        C[i] = 0;
+        i = i + 1;
+    }
+    var int r = 0;
+    while (r < 3) {
+        var int c = 0;
+        while (c < 3) {
+            var int k = 0;
+            var int sum = 0;
+            while (k < 3) {
+                sum = sum + A[idx(r, k)] * B[idx(k, c)];
+                k = k + 1;
+            }
+            C[idx(r, c)] = sum;
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+    i = 0;
+    while (i < 9) {
+        print_int(C[i]);
+        print(" ");
+        i = i + 1;
+    }
+    print("\n");
+    return 0;
+}
