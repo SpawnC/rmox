@@ -1,11 +1,33 @@
 //lower_lvalue.c
+//stabilize impure address subexpressions so compound assign and ++/--
+//evaluate each side effect once.
 #include "../../compiler.h"
 #include "../../ir.h"
 #include "../priv.h"
-#include "../../parser/internal.h"
 #include <stdio.h>
-#in                return 0;
-            return is_pure(n->as.binary.left) && is_pure(n->as.binary.right);
+#include <stdlib.h>
+#include <string.h>
+
+static int is_pure(AstNode *n) {
+    if (!n) return 1;
+    switch (n->kind) {
+        case AST_INT_LIT:
+        case AST_FLOAT_LIT:
+        case AST_CHAR_LIT:
+        case AST_BOOL_LIT:
+        case AST_STRING_LIT:
+        case AST_NULL:
+        case AST_IDENT:
+            return 1;
+        case AST_MEMBER:
+            return is_pure(n->as.access.object);
+        case AST_INDEX:
+            return is_pure(n->as.access.object) && is_pure(n->as.access.index);
+        case AST_UNARY:
+            //address-of of a pure lvalue is pure; *p is pure if p is pure
+            if (n->as.binary.op == TOK_AMP || n->as.binary.op == TOK_STAR)
+                return is_pure(n->as.binary.right ? n->as.binary.right : n->as.binary.left);
+            return 0;
         case AST_BINARY:
             return is_pure(n->as.binary.left) && is_pure(n->as.binary.right);
         default:
@@ -13,10 +35,10 @@
     }
 }
 
-//evaluate *slot once and point the tree at a temporary holding the value
+//evaluate *slot once and rewrite the tree to a temp holding that value
 static void hoist(Compiler *c, IrModule *m, IrFunc *f, AstNode **slot, LvalueSaves *s) {
     AstNode *n = *slot;
-    if (is_pure(n) || s->count >= MAX_LVALUE_SAVES) return;
+    if (!n || is_pure(n) || s->count >= MAX_LVALUE_SAVES) return;
     int v = lower_expr(c, m, f, n);
     char name[32];
     snprintf(name, sizeof name, "$lv%d", new_label());
@@ -24,7 +46,11 @@ static void hoist(Compiler *c, IrModule *m, IrFunc *f, AstNode **slot, LvalueSav
     func_emit(f, IR_COPY, r, v, -1, 0, NULL);
     const char *pt = ptr_target_lookup(v);
     if (pt) ptr_target_bind(r, pt);
-    AstNode *tmp = node_new(AST_IDENT, n->line, n->col);
+    AstNode *tmp = xmalloc(sizeof(AstNode));
+    memset(tmp, 0, sizeof(AstNode));
+    tmp->kind = AST_IDENT;
+    tmp->line = n->line;
+    tmp->col = n->col;
     tmp->as.name = strndup_own(name, strlen(name));
     tmp->type = n->type;
     s->slot[s->count] = slot;
@@ -33,50 +59,28 @@ static void hoist(Compiler *c, IrModule *m, IrFunc *f, AstNode **slot, LvalueSav
     *slot = tmp;
 }
 
-//walk an assignment target and hoist every part that has side effects
 void lvalue_stabilize(Compiler *c, IrModule *m, IrFunc *f, AstNode *n, LvalueSaves *s) {
-    if (!n) return;
-    AstNode **obj = NULL;
-    if (n->kind == AST_INDEX || n->kind == AST_MEMBER || n->kind == AST_DEREF)
-        obj = &n->as.access.object;
-    else if (n->kind == AST_UNARY && n->as.binary.op == TOK_STAR)
-        obj = n->as.binary.left ? &n->as.binary.left : &n->as.binary.right;
-    else
-        return;
-    AstNode *o = *obj;
-    if (o && (o->kind == AST_INDEX || o->kind == AST_MEMBER || o->kind == AST_DEREF ||
-              (o->kind == AST_UNARY && o->as.binary.op == TOK_STAR)))
-        lvalue_stabilize(c, m, f, o, s);
-    else
-        hoist(c, m, f, obj, s);
-    if (n->kind == AST_INDEX)
+    if (!n || !s) return;
+    if (n->kind == AST_INDEX) {
+        hoist(c, m, f, &n->as.access.object, s);
         hoist(c, m, f, &n->as.access.index, s);
+        return;
+    }
+    if (n->kind == AST_MEMBER) {
+        hoist(c, m, f, &n->as.access.object, s);
+        return;
+    }
+    if (n->kind == AST_UNARY && n->as.binary.op == TOK_STAR) {
+        AstNode **op = n->as.binary.right ? &n->as.binary.right : &n->as.binary.left;
+        hoist(c, m, f, op, s);
+        return;
+    }
 }
 
-//put the original nodes back: the same tree may be lowered again (defer)
 void lvalue_restore(LvalueSaves *s) {
-    while (s->count > 0) {
-        s->count--;
-        *s->slot[s->count] = s->old[s->count];
+    if (!s) return;
+    for (int i = s->count - 1; i >= 0; i--) {
+        if (s->slot[i]) *s->slot[i] = s->old[i];
     }
-}clude <string.h>
-
-//true if evaluating the expression twice gives the same result with no side effects
-static int is_pure(const AstNode *n) {
-    if (!n) return 1;
-    switch (n->kind) {
-        case AST_INT_LIT:
-        case AST_FLOAT_LIT:
-        case AST_STRING_LIT:
-        case AST_CHAR_LIT:
-        case AST_BOOL_LIT:
-        case AST_IDENT:
-            return 1;
-        case AST_INDEX:
-            return is_pure(n->as.access.object) && is_pure(n->as.access.index);
-        case AST_MEMBER:
-        case AST_DEREF:
-            return is_pure(n->as.access.object);
-        case AST_UNARY:
-            if (n->as.binary.op == TOK_INC || n->as.binary.op == TOK_DEC ||
-                n->as.binary.op == TOK_BANG_BANG)
+    s->count = 0;
+}
