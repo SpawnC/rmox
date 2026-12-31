@@ -11,7 +11,9 @@
 
 Type *parse_type(Compiler *c) {
 
-    if (check(c, TOK_INT) || check(c, TOK_DOUBLE) || check(c, TOK_FLOAT) ||
+    if (check(c, TOK_INT) || check(c, TOK_I8) || check(c, TOK_I16) || check(c, TOK_I32) || check(c, TOK_I64) ||
+        check(c, TOK_U8) || check(c, TOK_U16) || check(c, TOK_U32) || check(c, TOK_U64) ||
+        check(c, TOK_DOUBLE) || check(c, TOK_FLOAT) ||
         check(c, TOK_CHAR) || check(c, TOK_BOOL)  || check(c, TOK_VOID)  ||
         check(c, TOK_STRING) || check(c, TOK_AUTO)) {
         Type *t = type_from_token(c->current_token.type);
@@ -95,5 +97,3 @@ Type *parse_type(Compiler *c) {
 
     return NULL;
 }
-
-
