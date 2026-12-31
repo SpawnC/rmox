@@ -97,5 +97,6 @@ Optional: mark `gc func`. Manual free of GC objects inside a `gc func` is an err
 ./rmoxc examples/e_arith.rmx -run
 ./rmoxc examples/e_arith.rmx -target aarch64 -run   # needs cross + qemu
 bash ./test.sh
+bash ./tests/elf_objects.sh                       # needs GNU readelf (binutils), no cross linker
 ```
 
