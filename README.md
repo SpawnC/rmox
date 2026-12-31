@@ -227,7 +227,6 @@ The [`examples/`](examples/) tree:
 | Path | Content |
 |------|---------|
 | `examples/*.rmx` | small programs (arith, arrays, control flow, strings, …) |
-| `examples/native/` | native-codegen smoke cases |
 | `examples/gc/` | GC-related programs |
 | `examples/hard/` | heavier stress cases |
 | `examples/rmh/` | `.rmh` header + import demo |
