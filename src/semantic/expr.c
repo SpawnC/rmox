@@ -1,4 +1,5 @@
-//semantic_expr.c
+//expr.c
+//type-check expressions; call arity and GC policy on calls.
 #include "../compiler.h"
 #include "internal.h"
 #include <stdio.h>
@@ -532,6 +533,19 @@ Type *analyze_expr(Compiler *c, AstNode *node) {
             } else
                 node->type = type_new(TYPE_INT);
             return node->type;
+
+        case AST_SIZEOF: {
+            if (node->as.binary.left)
+                analyze_expr(c, node->as.binary.left);
+            //sizeof yields a compile-time int
+            Type *it = type_new(TYPE_INT);
+            it->width = 64;
+            node->type = it;
+            //carry operand type on the node for IR (reuse type field of operand)
+            if (node->as.binary.left && node->as.binary.left->type)
+                node->type = it; //result is int; lower uses operand type via left
+            return node->type;
+        }
 
         default:
             node->type = type_new(TYPE_ERROR);
