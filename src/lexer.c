@@ -30,7 +30,10 @@ static const Keyword keywords[] = {
     {"__asm__", TOK_ASM},
     {"true", TOK_TRUE}, {"false", TOK_FALSE}, {"auto", TOK_AUTO},
     {"in", TOK_IN},
-    {"int", TOK_INT}, {"double", TOK_DOUBLE}, {"float", TOK_FLOAT},
+    {"int", TOK_INT},
+    {"i8", TOK_I8}, {"i16", TOK_I16}, {"i32", TOK_I32}, {"i64", TOK_I64},
+    {"u8", TOK_U8}, {"u16", TOK_U16}, {"u32", TOK_U32}, {"u64", TOK_U64},
+    {"double", TOK_DOUBLE}, {"float", TOK_FLOAT},
     {"char", TOK_CHAR}, {"bool", TOK_BOOL}, {"void", TOK_VOID},
     {"string", TOK_STRING},
     {"any", TOK_ANY}, {"voidptr", TOK_VOIDPTR},
@@ -294,6 +297,7 @@ Token lexer_next(Compiler *c) {
         Token t = make_token(c, TOK_IDENT, line, col);
         t.type = lookup_keyword(t.start, t.length);
 
+        //any case of null -> TOK_NULL so parser stays clean; moral error in semantic
         if (t.type == TOK_IDENT && t.length == 4) {
             char a = t.start[0], b = t.start[1], c0 = t.start[2], d = t.start[3];
             int looks_null =
@@ -301,12 +305,8 @@ Token lexer_next(Compiler *c) {
                 (b == 'u' || b == 'U') &&
                 (c0 == 'l' || c0 == 'L') &&
                 (d == 'l' || d == 'L');
-            int is_keyword_null = (a == 'n' && b == 'u' && c0 == 'l' && d == 'l');
-            if (looks_null && !is_keyword_null) {
-                return error_token(c, line, col,
-                    "moral error (r5): What kind of nonsense is that? It's not 1972 anymore",
-                    NULL);
-            }
+            if (looks_null)
+                t.type = TOK_NULL;
         }
         return t;
     }
@@ -438,6 +438,14 @@ const char *token_type_name(TokenType t) {
         case TOK_CASE: return "TOK_CASE";
         case TOK_DEFAULT: return "TOK_DEFAULT";
         case TOK_INT: return "TOK_INT";
+        case TOK_I8: return "TOK_I8";
+        case TOK_I16: return "TOK_I16";
+        case TOK_I32: return "TOK_I32";
+        case TOK_I64: return "TOK_I64";
+        case TOK_U8: return "TOK_U8";
+        case TOK_U16: return "TOK_U16";
+        case TOK_U32: return "TOK_U32";
+        case TOK_U64: return "TOK_U64";
         case TOK_DOUBLE: return "TOK_DOUBLE";
         case TOK_FLOAT: return "TOK_FLOAT";
         case TOK_CHAR: return "TOK_CHAR";
