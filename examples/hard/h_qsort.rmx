@@ -1,0 +1,28 @@
+//h_qsort.rmx
+func main() -> int {
+    var array int[16] a;
+    a[0] = 5; a[1] = 1; a[2] = 9; a[3] = 3;
+    a[4] = 7; a[5] = 2; a[6] = 8; a[7] = 4;
+    a[8] = 6; a[9] = 0; a[10] = 15; a[11] = 11;
+    a[12] = 14; a[13] = 10; a[14] = 13; a[15] = 12;
+    var int i = 1;
+    while (i < 16) {
+        var int key = a[i];
+        var int j = i;
+        while (j > 0) {
+            if (a[j - 1] <= key) { break; }
+            a[j] = a[j - 1];
+            j = j - 1;
+        }
+        a[j] = key;
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 16) {
+        print_int(a[i]);
+        print(" ");
+        i = i + 1;
+    }
+    print("\n");
+    return 0;
+}
