@@ -90,5 +90,15 @@ int checked_elem_addr(IrFunc *f, int base, int idx, int len);
 int array_len_behind_ptr(const Type *t);
 int lower_addr(Compiler *c, IrModule *m, IrFunc *f, AstNode *n);
 
+#define MAX_LVALUE_SAVES 16
+typedef struct {
+    AstNode **slot[MAX_LVALUE_SAVES];
+    AstNode *old[MAX_LVALUE_SAVES];
+    int count;
+} LvalueSaves;
+void lvalue_stabilize(Compiler *c, IrModule *m, IrFunc *f, AstNode *n, LvalueSaves *s);
+void lvalue_restore(LvalueSaves *s);
+int lower_assign(Compiler *c, IrModule *m, IrFunc *f, AstNode *node);
+
 int lower_expr_binop(Compiler *c, IrModule *m, IrFunc *f, AstNode *node);
 int lower_expr_call(Compiler *c, IrModule *m, IrFunc *f, AstNode *node); 
