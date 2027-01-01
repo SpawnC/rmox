@@ -2,7 +2,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=/tmp/rmoxc-a64-$$
-mkdir -p "$OUT" "$ROOT/rMoxbin/aarch64"
+mkdir -p "$OUT"
 CC=${CC:-aarch64-linux-gnu-gcc}
 command -v "$CC" >/dev/null || { echo "need $CC (e.g. apt install gcc-aarch64-linux-gnu)"; exit 1; }
 CFLAGS='-Wall -Wextra -std=c11 -Wno-format-truncation -O2 -I src -I src/backend -I src/backend/cute/include -I src/backend/cute/include/cute -DRMOX_SRC_ROOT="/usr/local/share/rmox"'
@@ -57,9 +57,9 @@ for s in "${SRCS[@]}"; do
   i=$((i+1))
   $CC $CFLAGS -c "$s" -o "$OUT/$(printf '%03d' $i).o"
 done
-$CC -static -O2 -o "$ROOT/rMoxbin/aarch64/rmoxc" "$OUT"/*.o
-chmod +x "$ROOT/rMoxbin/aarch64/rmoxc" || true
+$CC -static -O2 -o /tmp/rmoxc-aarch64 "$OUT"/*.o
+chmod +x /tmp/rmoxc-aarch64 || true
 rm -rf "$OUT"
-echo "updated rMoxbin/aarch64/rmoxc"
-file "$ROOT/rMoxbin/aarch64/rmoxc"
-readelf -h "$ROOT/rMoxbin/aarch64/rmoxc" | grep Machine || true
+echo "built /tmp/rmoxc-aarch64 — push binary to SpawnC/rMoxbin separately"
+file /tmp/rmoxc-aarch64
+readelf -h /tmp/rmoxc-aarch64 | grep Machine || true
