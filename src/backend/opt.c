@@ -33,17 +33,19 @@ static int safe_mul(int64_t a, int64_t b, int64_t *out) {
     }
     *out = a * b; return 1;
 }
-static int ir_fold_binary(IrOp op, int64_t a, int64_t b, int64_t *out) {
+static int ir_fold_binary(IrOp op, int64_t a, int64_t b, int64_t *out, int un) {
     switch (op) {
         case IR_ADD: return safe_add(a, b, out);
         case IR_SUB: return safe_sub(a, b, out);
         case IR_MUL: return safe_mul(a, b, out);
         case IR_DIV:
             if (b == 0) return 0;
+            if (un) { *out = (int64_t)((uint64_t)a / (uint64_t)b); return 1; }
             if (a == INT64_MIN && b == -1) { *out = INT64_MIN; return 1; }
             *out = a / b; return 1;
         case IR_MOD:
             if (b == 0) return 0;
+            if (un) { *out = (int64_t)((uint64_t)a % (uint64_t)b); return 1; }
             if (a == INT64_MIN && b == -1) { *out = 0; return 1; }
             *out = a % b; return 1;
         case IR_BAND: *out = a & b; return 1;
@@ -55,14 +57,19 @@ static int ir_fold_binary(IrOp op, int64_t a, int64_t b, int64_t *out) {
             return 1;
         case IR_SHR:
             if (b < 0 || b >= 64) return 0;
-            *out = a >> b;
+            if (un) *out = (int64_t)((uint64_t)a >> (unsigned)b);
+            else *out = a >> b;
             return 1;
         case IR_CMPEQ: *out = (a == b); return 1;
         case IR_CMPNE: *out = (a != b); return 1;
-        case IR_CMPLT: *out = (a <  b); return 1;
-        case IR_CMPLE: *out = (a <= b); return 1;
-        case IR_CMPGT: *out = (a >  b); return 1;
-        case IR_CMPGE: *out = (a >= b); return 1;
+        case IR_CMPLT:
+            *out = un ? ((uint64_t)a < (uint64_t)b) : (a < b); return 1;
+        case IR_CMPLE:
+            *out = un ? ((uint64_t)a <= (uint64_t)b) : (a <= b); return 1;
+        case IR_CMPGT:
+            *out = un ? ((uint64_t)a > (uint64_t)b) : (a > b); return 1;
+        case IR_CMPGE:
+            *out = un ? ((uint64_t)a >= (uint64_t)b) : (a >= b); return 1;
         case IR_AND:   *out = (a && b) ? 1 : 0; return 1;
         case IR_OR:    *out = (a || b) ? 1 : 0; return 1;
         default: return 0;
@@ -169,7 +176,7 @@ static int ir_opt_pass(IrFunc *f) {
 
                 if (ka && kb) {
                     int64_t r;
-                    if (ir_fold_binary(in->op, kval[in->a], kval[in->b], &r)) {
+                    if (ir_fold_binary(in->op, kval[in->a], kval[in->b], &r, (int)in->imm)) {
                         ir_to_imm(in, r);
                         SET(in->dst, r);
                         changed = 1;
@@ -461,3 +468,4 @@ void ir_optimize_module(IrModule *mod) {
     for (int i = 0; i < mod->func_count; i++)
         ir_opt_func(&mod->funcs[i]);
 }
+
