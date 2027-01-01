@@ -285,25 +285,19 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
             }
             break;
         }
-        case NCG_OP_SHL_RC: {
-            int rb = ncg_reg_is_extended(d);
-            emit_rex(b, 1, 0, 0, rb);
-            ncg_buf_u8(b, 0xD3);
-            emit_modrm(b, 3, 4, ncg_reg_code(d));
-            break;
-        }
-        case NCG_OP_SAR_RC: {
-            int rb = ncg_reg_is_extended(d);
-            emit_rex(b, 1, 0, 0, rb);
-            ncg_buf_u8(b, 0xD3);
-            emit_modrm(b, 3, 7, ncg_reg_code(d));
-            break;
-        }
+        case NCG_OP_SHL_RC:
+        case NCG_OP_SAR_RC:
         case NCG_OP_SHR_RC: {
+            //count must be in cl; move src -> rcx if needed
+            int s = (int)ins->src;
+            if (s != (int)NCG_REG_RCX) {
+                emit_mov_rr(b, NCG_REG_RCX, (NcgReg)s);
+            }
             int rb = ncg_reg_is_extended(d);
             emit_rex(b, 1, 0, 0, rb);
             ncg_buf_u8(b, 0xD3);
-            emit_modrm(b, 3, 5, ncg_reg_code(d));
+            int reg = (ins->op == NCG_OP_SHL_RC) ? 4 : (ins->op == NCG_OP_SHR_RC) ? 5 : 7;
+            emit_modrm(b, 3, reg, ncg_reg_code(d));
             break;
         }
         case NCG_OP_MOV_RM: {

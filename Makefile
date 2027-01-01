@@ -55,6 +55,9 @@ NCG_SRC = \
 	src/backend/cute/codegen/machine/instruction.c \
 	src/backend/cute/codegen/codegen.c \
 	src/backend/cute/codegen/lowering/lower.c \
+	src/backend/cute/codegen/lowering/lower_frame.c \
+	src/backend/cute/codegen/lowering/lower_ops_mem.c \
+	src/backend/cute/codegen/lowering/lower_ops_float.c \
 	src/backend/cute/codegen/lowering/asm_native.c \
 	src/backend/cute/codegen/optimizations/peephole.c \
 	src/backend/cute/codegen/optimizations/constant_folding.c \
@@ -119,7 +122,7 @@ GC_SRC = \
 	src/backend/cute/gc/debug.c \
 	src/backend/cute/gc/selftest.c
 
-.PHONY: all clean test dist fast release gc-test constfold-test help bin
+.PHONY: all clean test dist fast release gc-test constfold-test help
 
 all: rmoxc
 
@@ -178,17 +181,3 @@ dist: clean
 # install rmh helper (optional)
 install-rmh:
 	install -m 755 tools/rmh/rmh.sh $(DESTDIR)/usr/local/bin/rmh
-
-
-# copy host compiler into rMoxbin/ for prebuilt downloads
-.PHONY: bin bin-aarch64
-bin: rmoxc
-	mkdir -p rMoxbin/x86_64
-	cp -f rmoxc rMoxbin/x86_64/rmoxc
-	chmod +x rMoxbin/x86_64/rmoxc
-	@echo "updated rMoxbin/x86_64/rmoxc"
-
-# cross-build aarch64 host rmoxc (needs gcc-aarch64-linux-gnu)
-bin-aarch64:
-	@command -v aarch64-linux-gnu-gcc >/dev/null || { echo "install gcc-aarch64-linux-gnu"; exit 1; }
-	bash tools/build_aarch64_bin.sh

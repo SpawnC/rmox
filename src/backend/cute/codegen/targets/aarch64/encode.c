@@ -1,9 +1,7 @@
 //encode.c
-//
 //aarch64 encoder: maps neutral NcgInst ops to real a64 words.
 //register ids are x0..x30, 31 is sp or xzr depending on the instruction.
 //x16 (ip0) is reserved for this file as a temporary.
-//
 #include "../../../include/cute/machine.h"
 #include <stdint.h>
 
@@ -212,11 +210,19 @@ int ncg_aarch64_encode(NcgBuf *b, const NcgInst *ins) {
         case NCG_OP_SAR_RI:
             put_u32(b, 0x9340FC00u | ((uint32_t)(ins->imm & 63) << 16) | ((uint32_t)xd << 5) | (uint32_t)xd);
             return 0;
+        case NCG_OP_SHR_RI:
+            //lsr xd, xd, #imm
+            put_u32(b, 0xD340FC00u | ((uint32_t)(ins->imm & 63) << 16) | ((uint32_t)xd << 5) | (uint32_t)xd);
+            return 0;
         case NCG_OP_SHL_RC:
             enc_rrr(b, 0x9AC02000u, xd, xd, xs);
             return 0;
         case NCG_OP_SAR_RC:
             enc_rrr(b, 0x9AC02800u, xd, xd, xs);
+            return 0;
+        case NCG_OP_SHR_RC:
+            //lsr xd, xd, xs
+            enc_rrr(b, 0x9AC02400u, xd, xd, xs);
             return 0;
         case NCG_OP_PUSH:
             //sp stays 16 aligned; pushing fp saves the frame record with lr
@@ -310,7 +316,28 @@ int ncg_aarch64_encode(NcgBuf *b, const NcgInst *ins) {
         case NCG_OP_UCOMISS:
             enc_fp(b, 0x1E202000u, 0, xd, xs);
             return 0;
-        //cqo and idiv are x86 only and must not reach this target
+        //x86-only ops mapped for portable tests / shared IR paths
+        case NCG_OP_CQO:
+            return 0; //nop: sdiv does not need sign-extend into high
+        case NCG_OP_IDIV: {
+            //x86: rax / src -> rax. a64: sdiv x0, x0, xs (src)
+            int xd = 0;
+            if (ins->dst >= 0 && (int)ins->dst < 32) xd = (int)ins->dst;
+            enc_rrr(b, 0x9AC00C00u, xd, xd, xs);
+            return 0;
+        }
+        case NCG_OP_UDIV: {
+            int xd = (ins->dst >= 0 && (int)ins->dst < 32) ? (int)ins->dst : 0;
+            enc_rrr(b, 0x9AC00800u, xd, xd, xs); //udiv
+            return 0;
+        }
+        case NCG_OP_UREM: {
+            int xd = (ins->dst >= 0 && (int)ins->dst < 32) ? (int)ins->dst : 0;
+            //udiv tmp, d, s; msub d, tmp, s, d
+            enc_rrr(b, 0x9AC00800u, A64_TMP, xd, xs);
+            enc_rrr(b, 0x9B008000u | ((uint32_t)xd << 10), xd, A64_TMP, xs);
+            return 0;
+        }
         default:
             return -1;
     }
