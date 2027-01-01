@@ -258,6 +258,13 @@ Type *analyze_expr(Compiler *c, AstNode *node) {
                     for (int i = 0; i < got && i < expect; i++) {
                         Type *pt = sym->node->as.func.param_types[i];
                         Type *at = node->as.call.args[i] ? node->as.call.args[i]->type : NULL;
+                        if (pt) resolve_type(c, pt);
+                        //struct lit takes the parameter's struct type (fields for narrow coerce)
+                        if (pt && pt->kind == TYPE_STRUCT && node->as.call.args[i] &&
+                            node->as.call.args[i]->kind == AST_STRUCT_LIT) {
+                            node->as.call.args[i]->type = pt;
+                            at = pt;
+                        }
                         if (!pt || !at || at->kind == TYPE_ERROR || type_equal(pt, at) ||
                             type_assignable(pt, at) || (is_scalar_num(pt) && is_scalar_num(at)) ||
                             (pt->kind == TYPE_STRUCT && at->kind == TYPE_STRUCT))

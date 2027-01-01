@@ -337,7 +337,10 @@ void lower_var_decl(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         int ivf = (it->kind == TYPE_FLOAT || it->kind == TYPE_DOUBLE);
                         if (df && !ivf) {
                             int t = new_vreg(f);
-                            func_emit(f, IR_I2F, t, v, -1, 0, NULL);
+                            {
+                            int u = (it && it->kind == TYPE_INT && it->is_unsigned) ? 1 : 0;
+                            func_emit(f, IR_I2F, t, v, -1, u, NULL);
+                        }
                             v = t;
                         } else if (!df && ivf) {
                             int t = new_vreg(f);

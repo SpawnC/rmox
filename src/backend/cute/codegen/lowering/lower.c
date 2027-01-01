@@ -1,4 +1,6 @@
 //lower.c
+//IR -> NcgInst lives in this file only 
+
 //role: IR function to NcgInst sequence (native lowering).
 //stack homes [rbp-8*(v+1)], SysV calls, generators, floats, bounds.
 //expose POSIX under -std=c11
@@ -289,12 +291,16 @@ static void emit_cmp_set(NcgLowerResult *r, int dst, int a, int b, uint8_t setcc
     memset(&j, 0, sizeof(j));
     
     switch (setcc) {
-        case 0: j.op = NCG_OP_JE_REL; break;  
+        case 0: j.op = NCG_OP_JE_REL; break;
         case 1: j.op = NCG_OP_JNE_REL; break;
         case 2: j.op = NCG_OP_JL_REL; break;
         case 3: j.op = NCG_OP_JLE_REL; break;
         case 4: j.op = NCG_OP_JG_REL; break;
         case 5: j.op = NCG_OP_JGE_REL; break;
+        case 6: j.op = NCG_OP_JB_REL; break;
+        case 7: j.op = NCG_OP_JBE_REL; break;
+        case 8: j.op = NCG_OP_JA_REL; break;
+        case 9: j.op = NCG_OP_JAE_REL; break;
         default: j.op = NCG_OP_JE_REL; break;
     }
     j.label_id = lab_true;
@@ -650,7 +656,7 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 {
                     NcgInst sh;
                     memset(&sh, 0, sizeof(sh));
-                    sh.op = NCG_OP_SAR_RC;
+                    sh.op = in->imm ? NCG_OP_SHR_RC : NCG_OP_SAR_RC;
                     sh.dst = tr_ret();
                     sh.src = tr_s1();
                     ncg_lower_push(out, sh);
@@ -680,19 +686,25 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 }
                 ncg_lower_push(out, ncg_inst_label(lab_ok));
                 int lab_div = ++out->max_label, lab_end = ++out->max_label;
-                //x / -1 is -x and x % -1 is 0; idiv would fault on INT64_MIN
-                ncg_lower_push(out, (NcgInst){ .op = NCG_OP_CMP_RI, .dst = tr_s1(), .imm = -1 });
-                ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JNE_REL, .label_id = lab_div });
-                if (in->op == IR_MOD)
-                    ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
-                else
-                    ncg_lower_push(out, (NcgInst){ .op = NCG_OP_NEG, .dst = tr_ret(), .size = 8 });
-                ncg_lower_push(out, ncg_inst_jmp(lab_end));
-                ncg_lower_push(out, ncg_inst_label(lab_div));
+                if (!in->imm) {
+                    //x / -1 is -x and x % -1 is 0; idiv would fault on INT64_MIN
+                    ncg_lower_push(out, (NcgInst){ .op = NCG_OP_CMP_RI, .dst = tr_s1(), .imm = -1 });
+                    ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JNE_REL, .label_id = lab_div });
+                    if (in->op == IR_MOD)
+                        ncg_lower_push(out, ncg_inst_mov_ri(tr_ret(), 0));
+                    else
+                        ncg_lower_push(out, (NcgInst){ .op = NCG_OP_NEG, .dst = tr_ret(), .size = 8 });
+                    ncg_lower_push(out, ncg_inst_jmp(lab_end));
+                    ncg_lower_push(out, ncg_inst_label(lab_div));
+                }
                 {
                     NcgInst d;
                     memset(&d, 0, sizeof(d));
-                    d.op = in->op == IR_MOD ? NCG_OP_SREM : NCG_OP_SDIV;
+                    if (in->imm) {
+                        d.op = in->op == IR_MOD ? NCG_OP_UREM : NCG_OP_UDIV;
+                    } else {
+                        d.op = in->op == IR_MOD ? NCG_OP_SREM : NCG_OP_SDIV;
+                    }
                     d.dst = tr_ret();
                     d.src = tr_s1();
                     ncg_lower_push(out, d);
@@ -708,16 +720,16 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 emit_cmp_set(out, in->dst, in->a, in->b, 1);
                 break;
             case IR_CMPLT:
-                emit_cmp_set(out, in->dst, in->a, in->b, 2);
+                emit_cmp_set(out, in->dst, in->a, in->b, in->imm ? 6 : 2);
                 break;
             case IR_CMPLE:
-                emit_cmp_set(out, in->dst, in->a, in->b, 3);
+                emit_cmp_set(out, in->dst, in->a, in->b, in->imm ? 7 : 3);
                 break;
             case IR_CMPGT:
-                emit_cmp_set(out, in->dst, in->a, in->b, 4);
+                emit_cmp_set(out, in->dst, in->a, in->b, in->imm ? 8 : 4);
                 break;
             case IR_CMPGE:
-                emit_cmp_set(out, in->dst, in->a, in->b, 5);
+                emit_cmp_set(out, in->dst, in->a, in->b, in->imm ? 9 : 5);
                 break;
             case IR_AND: {
                 
@@ -1143,9 +1155,37 @@ int ncg_lower_func(Compiler *c, const IrModule *mod, const IrFunc *fn, NcgLowerR
                 break;
             }
             case IR_I2F: {
-                //int64 to float32 bits in vreg via cvtsi2ss + movd
+                //signed: cvtsi2ss. unsigned with bit63: (x>>1) as float * 2
                 emit_load_vreg(out, tr_ret(), in->a);
-                {
+                if (in->imm) {
+                    int lab_hi = ++out->max_label, lab_done = ++out->max_label;
+                    //cmp reg, 0 — JS if sign set
+                    ncg_lower_push(out, (NcgInst){ .op = NCG_OP_CMP_RI, .dst = tr_ret(), .imm = 0 });
+                    ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JL_REL, .label_id = lab_hi });
+                    {
+                        NcgInst c; memset(&c,0,sizeof(c));
+                        c.op = NCG_OP_CVTSI2SS; c.dst = (NcgReg)0; c.src = tr_ret();
+                        ncg_lower_push(out, c);
+                    }
+                    ncg_lower_push(out, (NcgInst){ .op = NCG_OP_JMP_REL, .label_id = lab_done });
+                    ncg_lower_push(out, ncg_inst_label(lab_hi));
+                    {
+                        NcgInst sh; memset(&sh,0,sizeof(sh));
+                        sh.op = NCG_OP_SHR_RI; sh.dst = tr_ret(); sh.imm = 1;
+                        ncg_lower_push(out, sh);
+                    }
+                    {
+                        NcgInst c; memset(&c,0,sizeof(c));
+                        c.op = NCG_OP_CVTSI2SS; c.dst = (NcgReg)0; c.src = tr_ret();
+                        ncg_lower_push(out, c);
+                    }
+                    {
+                        NcgInst a; memset(&a,0,sizeof(a));
+                        a.op = NCG_OP_ADDSS; a.dst = (NcgReg)0; a.src = (NcgReg)0;
+                        ncg_lower_push(out, a);
+                    }
+                    ncg_lower_push(out, ncg_inst_label(lab_done));
+                } else {
                     NcgInst c; memset(&c,0,sizeof(c));
                     c.op = NCG_OP_CVTSI2SS; c.dst = (NcgReg)0; c.src = tr_ret();
                     ncg_lower_push(out, c);

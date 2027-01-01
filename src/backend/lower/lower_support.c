@@ -273,12 +273,68 @@ int is_float_type(const Type *t) {
 }
 
 //implicit int <-> float conversion at assignment-like boundaries
-int coerce_value(IrFunc *f, int v, const Type *to, const Type *from) {
-    if (!to || !from || to->kind == TYPE_VOID || is_float_type(to) == is_float_type(from))
+static int int_width_bits(const Type *t) {
+    if (!t) return 64;
+    if (t->kind == TYPE_CHAR || t->kind == TYPE_BOOL) return 8;
+    if (t->kind == TYPE_INT) return t->width > 0 ? t->width : 64;
+    return 64;
+}
+
+static int is_int_like(const Type *t) {
+    return t && (t->kind == TYPE_INT || t->kind == TYPE_CHAR || t->kind == TYPE_BOOL ||
+                 t->kind == TYPE_ENUM);
+}
+
+//fit v into integer type *to: mask for unsigned, sign-extend for signed narrow
+static int trunc_int(IrFunc *f, int v, const Type *to) {
+    if (!to || !is_int_like(to)) return v;
+    int w = int_width_bits(to);
+    if (w >= 64) {
+        //u64 stays full register; no mask needed
         return v;
-    int t = new_vreg(f);
-    func_emit(f, is_float_type(to) ? IR_I2F : IR_F2I, t, v, -1, 0, NULL);
-    return t;
+    }
+    int mask = new_vreg(f), r = new_vreg(f);
+    int64_t m = (w == 8) ? 0xff : (w == 16) ? 0xffff : 0xffffffff;
+    func_emit(f, IR_IMM, mask, -1, -1, m, NULL);
+    func_emit(f, IR_BAND, r, v, mask, 0, NULL);
+    if (to->kind == TYPE_INT && !to->is_unsigned) {
+        //sign-extend: (x << (64-w)) >> (64-w) arithmetic
+        int sh = new_vreg(f), t1 = new_vreg(f), t2 = new_vreg(f);
+        func_emit(f, IR_IMM, sh, -1, -1, 64 - w, NULL);
+        func_emit(f, IR_SHL, t1, r, sh, 0, NULL);
+        func_emit(f, IR_SHR, t2, t1, sh, 0, NULL); //SAR via IR_SHR in codegen
+        return t2;
+    }
+    return r;
+}
+
+int coerce_value(IrFunc *f, int v, const Type *to, const Type *from) {
+    if (!to || to->kind == TYPE_VOID) return v;
+    //integer width / signedness fit even when both are int-like
+    if (is_int_like(to) && is_int_like(from)) {
+        int tw = int_width_bits(to);
+        int fw = int_width_bits(from);
+        int tu = (to->kind == TYPE_INT) ? to->is_unsigned : 0;
+        int fu = (from->kind == TYPE_INT) ? from->is_unsigned : 0;
+        if (tw != fw || tu != fu || tw < 64)
+            return trunc_int(f, v, to);
+        return v;
+    }
+    if (!from || is_float_type(to) == is_float_type(from))
+        return v;
+    //int -> float: for unsigned source mark via imm=1 on IR_I2F later path
+    if (is_float_type(to) && is_int_like(from)) {
+        int t = new_vreg(f);
+        int u = (from->kind == TYPE_INT && from->is_unsigned) ? 1 : 0;
+        func_emit(f, IR_I2F, t, v, -1, u, NULL);
+        return t;
+    }
+    if (is_int_like(to) && is_float_type(from)) {
+        int t = new_vreg(f);
+        func_emit(f, IR_F2I, t, v, -1, 0, NULL);
+        return trunc_int(f, t, to);
+    }
+    return v;
 }
 
 int ptr_offset(IrFunc *f, int ptr, int bytes) {

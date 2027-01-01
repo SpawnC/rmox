@@ -275,7 +275,22 @@ int lower_expr_binop(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 case TOK_CARET: case TOK_CARET_BIT: iop = IR_BXOR; break;
                 default: iop = IR_ADD; break;
             }
-            func_emit(f, iop, dst, L, R, 0, NULL);
+            //imm=1 => unsigned cmp/div/mod/shr when either side is unsigned int
+            Type *lt = node->as.binary.left ? node->as.binary.left->type : NULL;
+            Type *rt = node->as.binary.right ? node->as.binary.right->type : NULL;
+            Type *rest = node->type;
+            int un = 0;
+            if ((lt && lt->kind == TYPE_INT && lt->is_unsigned) ||
+                (rt && rt->kind == TYPE_INT && rt->is_unsigned) ||
+                (rest && rest->kind == TYPE_INT && rest->is_unsigned))
+                un = 1;
+            int need_u = (iop == IR_DIV || iop == IR_MOD || iop == IR_SHR ||
+                          iop == IR_CMPLT || iop == IR_CMPLE ||
+                          iop == IR_CMPGT || iop == IR_CMPGE);
+            func_emit(f, iop, dst, L, R, need_u ? un : 0, NULL);
+            //wrap intermediate result to expression type width when known
+            if (rest && (rest->kind == TYPE_INT || rest->kind == TYPE_CHAR || rest->kind == TYPE_BOOL))
+                dst = coerce_value(f, dst, rest, rest);
             return dst;
         }
     default:

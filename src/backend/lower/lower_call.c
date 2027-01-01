@@ -82,10 +82,17 @@ int lower_expr_call(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                 Type want = {0};
                 want.kind = bname[6] == 'f' ? TYPE_FLOAT : TYPE_INT;
                 int v = lower_expr(c, m, f, node->as.call.args[0]);
-                v = coerce_value(f, v, &want, node->as.call.args[0]->type);
+                Type *at = node->as.call.args[0]->type;
+                const char *calln = fname;
+                if (strcmp(bname, "print_int") == 0 && at && at->kind == TYPE_INT && at->is_unsigned) {
+                    calln = "print_uint";
+                    want.is_unsigned = 1;
+                    want.width = at->width > 0 ? at->width : 64;
+                }
+                v = coerce_value(f, v, &want, at);
                 func_emit(f, IR_ARG, -1, v, -1, 0, NULL);
                 int dst = new_vreg(f);
-                func_emit(f, IR_CALL, dst, -1, -1, 1, fname);
+                func_emit(f, IR_CALL, dst, -1, -1, 1, calln);
                 return dst;
             }
 
@@ -406,6 +413,8 @@ int lower_expr_call(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         int fr = new_vreg(f);
                         if (j < arg->as.block.stmt_count && arg->as.block.stmts[j]) {
                             int v = lower_expr(c, m, f, arg->as.block.stmts[j]);
+                            Type *ft = (at && at->fields && j < at->field_count) ? at->fields[j].type : NULL;
+                            if (ft) v = coerce_value(f, v, ft, arg->as.block.stmts[j]->type);
                             func_emit(f, IR_COPY, fr, v, -1, 0, NULL);
                         } else {
                             func_emit(f, IR_IMM, fr, -1, -1, 0, NULL);
@@ -467,6 +476,8 @@ int lower_expr_call(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         int fr = new_vreg(f);
                         if (j < arg->as.block.stmt_count && arg->as.block.stmts[j]) {
                             int v = lower_expr(c, m, f, arg->as.block.stmts[j]);
+                            Type *ft = (at && at->fields && j < at->field_count) ? at->fields[j].type : NULL;
+                            if (ft) v = coerce_value(f, v, ft, arg->as.block.stmts[j]->type);
                             func_emit(f, IR_COPY, fr, v, -1, 0, NULL);
                         } else {
                             func_emit(f, IR_IMM, fr, -1, -1, 0, NULL);
