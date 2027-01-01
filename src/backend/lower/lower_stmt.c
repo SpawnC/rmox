@@ -244,12 +244,21 @@ void lower_stmt(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
                         }
                     }
                 } else if (f && f->ret_nfields > 0 && re->kind == AST_STRUCT_LIT) {
-                    if (re->as.block.stmt_count > 0)
+                    Type *st = cur_ret_type && cur_ret_type->kind == TYPE_STRUCT ? cur_ret_type : re->type;
+                    if (re->as.block.stmt_count > 0) {
                         v = lower_expr(c, m, f, re->as.block.stmts[0]);
-                    if (re->as.block.stmt_count > 1)
+                        Type *ft = (st && st->fields && st->field_count > 0) ? st->fields[0].type : NULL;
+                        if (ft) v = coerce_value(f, v, ft, re->as.block.stmts[0]->type);
+                    }
+                    if (re->as.block.stmt_count > 1) {
                         v2 = lower_expr(c, m, f, re->as.block.stmts[1]);
+                        Type *ft = (st && st->fields && st->field_count > 1) ? st->fields[1].type : NULL;
+                        if (ft) v2 = coerce_value(f, v2, ft, re->as.block.stmts[1]->type);
+                    }
                     for (int fi = 2; fi < re->as.block.stmt_count; fi++) {
                         int fr = lower_expr(c, m, f, re->as.block.stmts[fi]);
+                        Type *ft = (st && st->fields && fi < st->field_count) ? st->fields[fi].type : NULL;
+                        if (ft) fr = coerce_value(f, fr, ft, re->as.block.stmts[fi]->type);
                         func_emit(f, IR_COMMENT, -1, fr, -1, fi, "__store_sret");
                     }
                 } else if (f && f->ret_nfields > 0 && re->type && re->type->kind == TYPE_STRUCT &&
