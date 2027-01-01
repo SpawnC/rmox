@@ -15,7 +15,8 @@ src/semantic/core.c src/semantic/expr.c src/semantic/stmt.c
 src/backend/ir.c
 src/backend/lower/lower_expr.c src/backend/lower/lower_call.c src/backend/lower/lower_binop.c
 src/backend/lower/lower_support.c src/backend/lower/lower_stmt.c src/backend/lower/lower_func.c
-src/backend/lower/lower_var.c src/backend/lower/ir_driver.c
+src/backend/lower/lower_var.c src/backend/lower/lower_assign.c src/backend/lower/lower_lvalue.c
+src/backend/lower/ir_driver.c
 src/backend/opt.c src/backend/ncg_native.c
 src/backend/cute/core/utils/buffer.c src/backend/cute/core/utils/arena.c
 src/backend/cute/core/diagnostics/errors.c src/backend/cute/core/diagnostics/warnings.c
@@ -36,6 +37,9 @@ src/backend/cute/codegen/machine/regalloc.c
 src/backend/cute/codegen/machine/instruction.c
 src/backend/cute/codegen/codegen.c
 src/backend/cute/codegen/lowering/lower.c
+src/backend/cute/codegen/lowering/lower_frame.c
+src/backend/cute/codegen/lowering/lower_ops_mem.c
+src/backend/cute/codegen/lowering/lower_ops_float.c
 src/backend/cute/codegen/lowering/asm_native.c
 src/backend/cute/codegen/optimizations/peephole.c
 src/backend/cute/codegen/optimizations/constant_folding.c
