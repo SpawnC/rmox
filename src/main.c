@@ -255,7 +255,7 @@ int main(int argc, char **argv) {
             free(source);
             return 1;
         }
-        //optional stdlibc/stdio.c only when include <stdio> was used
+        //optional stdlibc/stdio.c when include <stdio> or nm finds unresolved print*
         char stdio_c[1100];
         stdio_c[0] = 0;
         if (need_stdio) {
@@ -281,7 +281,7 @@ int main(int argc, char **argv) {
                 }
             }
             if (!stdio_c[0] || access(stdio_c, R_OK) != 0) {
-                fprintf(stderr, "rmoxc: stdio requested but not found (set RMOX_INCLUDE)\n");
+                fprintf(stderr, "rmoxc: stdio requested but src/stdlibc/stdio.c not found (rebuild in repo tree or set RMOX_SRC_ROOT)\n");
                 free(source);
                 return 1;
             }
