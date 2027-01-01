@@ -1,5 +1,5 @@
 //stdio.c
-//optional i/o linked when the program uses include <stdio>
+//optional i/o: linked when include <stdio> or the object has unresolved print*
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -12,6 +12,11 @@ void print(const char *s) {
 
 void print_int(int64_t v) {
     printf("%lld", (long long)v);
+    fflush(stdout);
+}
+
+void print_uint(uint64_t v) {
+    printf("%llu", (unsigned long long)v);
     fflush(stdout);
 }
 
