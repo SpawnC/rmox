@@ -122,7 +122,7 @@ GC_SRC = \
 	src/backend/cute/gc/debug.c \
 	src/backend/cute/gc/selftest.c
 
-.PHONY: all clean test dist fast release gc-test constfold-test help bin
+.PHONY: all clean test dist fast release gc-test constfold-test help
 
 all: rmoxc
 
@@ -181,29 +181,3 @@ dist: clean
 # install rmh helper (optional)
 install-rmh:
 	install -m 755 tools/rmh/rmh.sh $(DESTDIR)/usr/local/bin/rmh
-
-
-# copy host compiler into rMoxbin/ for prebuilt downloads
-.PHONY: bin bin-aarch64
-bin: rmoxc
-	mkdir -p rMoxbin/x86_64
-	cp -f rmoxc rMoxbin/x86_64/rmoxc
-	chmod +x rMoxbin/x86_64/rmoxc
-	@echo "updated rMoxbin/x86_64/rmoxc"
-
-# cross-build aarch64 host rmoxc (needs gcc-aarch64-linux-gnu)
-bin-aarch64:
-	@command -v aarch64-linux-gnu-gcc >/dev/null || { echo "install gcc-aarch64-linux-gnu"; exit 1; }
-	bash tools/build_aarch64_bin.sh
-
-# aarch64 encode + in-process emu (no qemu / no cross-gcc needed)
-.PHONY: test-a64
-test-a64:
-	$(CC) -std=c11 -O0 -g -Wall -Wno-unused-variable \
-	  -I src/backend/cute/include -I src/backend/cute/include/cute -I src/backend/cute/tests \
-	  src/backend/cute/tests/test_native_a64.c \
-	  src/backend/cute/tests/a64emu.c \
-	  src/backend/cute/codegen/targets/aarch64/encode.c \
-	  src/backend/cute/core/utils/buffer.c \
-	  -o /tmp/test_native_a64
-	/tmp/test_native_a64
