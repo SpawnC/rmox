@@ -171,6 +171,18 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
                 emit_mov_rr(b, NCG_REG_RAX, NCG_REG_RDX);
             break;
         }
+        case NCG_OP_UDIV:
+        case NCG_OP_UREM: {
+            if (d != NCG_REG_RAX || s == NCG_REG_RAX || s == NCG_REG_RDX) return -1;
+            //xor edx,edx then div
+            ncg_buf_u8(b, 0x48); ncg_buf_u8(b, 0x31); ncg_buf_u8(b, 0xD2);
+            emit_rex(b, 1, 0, 0, ncg_reg_is_extended(s));
+            ncg_buf_u8(b, 0xF7);
+            emit_modrm(b, 3, 6, ncg_reg_code(s));
+            if (ins->op == NCG_OP_UREM)
+                emit_mov_rr(b, NCG_REG_RAX, NCG_REG_RDX);
+            break;
+        }
         case NCG_OP_IDIV: {
             int rb = ncg_reg_is_extended(d);
             emit_rex(b, 1, 0, 0, rb);
@@ -191,6 +203,14 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
             emit_rex(b, 1, 0, 0, rb);
             ncg_buf_u8(b, 0xC1);
             emit_modrm(b, 3, 7, ncg_reg_code(d));
+            ncg_buf_u8(b, (uint8_t)(ins->imm & 63));
+            break;
+        }
+        case NCG_OP_SHR_RI: {
+            int rb = ncg_reg_is_extended(d);
+            emit_rex(b, 1, 0, 0, rb);
+            ncg_buf_u8(b, 0xC1);
+            emit_modrm(b, 3, 5, ncg_reg_code(d));
             ncg_buf_u8(b, (uint8_t)(ins->imm & 63));
             break;
         }
@@ -277,6 +297,13 @@ int ncg_x86_encode(NcgBuf *b, const NcgInst *ins) {
             emit_rex(b, 1, 0, 0, rb);
             ncg_buf_u8(b, 0xD3);
             emit_modrm(b, 3, 7, ncg_reg_code(d));
+            break;
+        }
+        case NCG_OP_SHR_RC: {
+            int rb = ncg_reg_is_extended(d);
+            emit_rex(b, 1, 0, 0, rb);
+            ncg_buf_u8(b, 0xD3);
+            emit_modrm(b, 3, 5, ncg_reg_code(d));
             break;
         }
         case NCG_OP_MOV_RM: {
