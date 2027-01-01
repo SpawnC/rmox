@@ -40,7 +40,11 @@ int lower_assign(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             else if (aop == TOK_AMP_EQ) iop = IR_BAND;
             else if (aop == TOK_PIPE_EQ) iop = IR_BOR;
             else if (aop == TOK_CARET_EQ) iop = IR_BXOR;
-            func_emit(f, iop, dst, cur, val, 0, NULL);
+            {
+            int un = (tt && tt->kind == TYPE_INT && tt->is_unsigned) ? 1 : 0;
+            int need_u = (iop == IR_DIV || iop == IR_MOD || iop == IR_SHR);
+            func_emit(f, iop, dst, cur, val, need_u ? un : 0, NULL);
+            }
         }
         val = dst;
     }
@@ -118,7 +122,11 @@ int lower_assign(Compiler *c, IrModule *m, IrFunc *f, AstNode *node) {
             else if (op == TOK_AMP_EQ) iop = IR_BAND;
             else if (op == TOK_PIPE_EQ) iop = IR_BOR;
             else if (op == TOK_CARET_EQ) iop = IR_BXOR;
-            func_emit(f, iop, dst, cur, val, 0, NULL);
+            {
+            int un = (tt && tt->kind == TYPE_INT && tt->is_unsigned) ? 1 : 0;
+            int need_u = (iop == IR_DIV || iop == IR_MOD || iop == IR_SHR);
+            func_emit(f, iop, dst, cur, val, need_u ? un : 0, NULL);
+            }
             func_emit(f, IR_COPY, lr, dst, -1, 0, NULL);
             return lr;
         }
