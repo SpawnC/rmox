@@ -1,4 +1,3 @@
-
 <p align="center">
   <img src="assets/logo.svg" alt="rMox programming language logo" width="720">
 </p>
@@ -234,7 +233,6 @@ The [`examples/`](examples/) tree:
 ```bash
 ./rmoxc examples/e_hello.rmx -run
 ./rmoxc examples/gc/g_basic.rmx -run
-./rmoxc examples/native/n_fib.rmx -run
 ```
 
 ## Tests
