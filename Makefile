@@ -55,6 +55,9 @@ NCG_SRC = \
 	src/backend/cute/codegen/machine/instruction.c \
 	src/backend/cute/codegen/codegen.c \
 	src/backend/cute/codegen/lowering/lower.c \
+	src/backend/cute/codegen/lowering/lower_frame.c \
+	src/backend/cute/codegen/lowering/lower_ops_mem.c \
+	src/backend/cute/codegen/lowering/lower_ops_float.c \
 	src/backend/cute/codegen/lowering/asm_native.c \
 	src/backend/cute/codegen/optimizations/peephole.c \
 	src/backend/cute/codegen/optimizations/constant_folding.c \
@@ -192,3 +195,15 @@ bin: rmoxc
 bin-aarch64:
 	@command -v aarch64-linux-gnu-gcc >/dev/null || { echo "install gcc-aarch64-linux-gnu"; exit 1; }
 	bash tools/build_aarch64_bin.sh
+
+# aarch64 encode + in-process emu (no qemu / no cross-gcc needed)
+.PHONY: test-a64
+test-a64:
+	$(CC) -std=c11 -O0 -g -Wall -Wno-unused-variable \
+	  -I src/backend/cute/include -I src/backend/cute/include/cute -I src/backend/cute/tests \
+	  src/backend/cute/tests/test_native_a64.c \
+	  src/backend/cute/tests/a64emu.c \
+	  src/backend/cute/codegen/targets/aarch64/encode.c \
+	  src/backend/cute/core/utils/buffer.c \
+	  -o /tmp/test_native_a64
+	/tmp/test_native_a64
