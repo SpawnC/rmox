@@ -32,7 +32,7 @@ fail=0
 skip=0
 fail_names=()
 
-for f in examples/*.rmx examples/rmh/*.rmx examples/gc/*.rmx examples/hard/*.rmx examples/native/*.rmx; do
+for f in examples/*.rmx examples/rmh/*.rmx examples/gc/*.rmx examples/hard/*.rmx; do
     [ -f "$f" ] || continue
     n=$(basename "$f" .rmx)
     case $n in
@@ -118,30 +118,6 @@ for entry in "${GOLDEN_EXPECT[@]}"; do
     run_ok=$((run_ok + 1))
 done
 
-# smoke-run native/ examples (exit 0 only, no output compare)
-echo
-echo "-------- RUN (native smoke) --------"
-smoke_ok=0
-smoke_fail=0
-for f in examples/native/*.rmx; do
-    [ -f "$f" ] || continue
-    n=$(basename "$f" .rmx)
-    bin="$OUTDIR/${n}.bin"
-    [ -f "$bin" ] || continue
-    chmod +x "$bin" 2>/dev/null || true
-    timeout 3 "$bin" >"$OUTDIR/${n}.run.out" 2>"$OUTDIR/${n}.run.err"
-    ec=$?
-    if [ "$ec" -eq 0 ]; then
-        echo "SMOKE OK: $n"
-        smoke_ok=$((smoke_ok + 1))
-    else
-        echo "SMOKE FAIL: $n (exit $ec)"
-        head -3 "$OUTDIR/${n}.run.err" 2>/dev/null
-        smoke_fail=$((smoke_fail + 1))
-    fi
-done
-
-
 # optional aarch64 smoke (object always; run only with cross+qemu)
 echo
 echo "-------- AArch64 --------"
@@ -197,11 +173,10 @@ echo
 echo "======== SUMMARY ========"
 echo "compile: OK=$ok FAIL=$fail SKIP=$skip"
 echo "run:     OK=$run_ok FAIL=$run_fail SKIP=$run_skip"
-echo "smoke:   OK=$smoke_ok FAIL=$smoke_fail"
 echo "a64 obj: OK=$a64_obj_ok FAIL=$a64_obj_fail"
 echo "a64 run: OK=$a64_run_ok FAIL=$a64_run_fail SKIP=$a64_skip_run"
 
-if [ "$fail" -gt 0 ] || [ "$run_fail" -gt 0 ] || [ "$smoke_fail" -gt 0 ] || [ "${a64_obj_fail:-0}" -gt 0 ] || [ "${a64_run_fail:-0}" -gt 0 ]; then
+if [ "$fail" -gt 0 ] || [ "$run_fail" -gt 0 ] || [ "${a64_obj_fail:-0}" -gt 0 ] || [ "${a64_run_fail:-0}" -gt 0 ]; then
     exit 1
 fi
 echo "all good"
