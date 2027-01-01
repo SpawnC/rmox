@@ -14,11 +14,15 @@
 | `alloc.c` | High-level alloc / realloc |
 | `mark.c` | Mark phase, interior pointers |
 | `sweep.c` | Sweep |
+| `collect.c` | Collection orchestration |
+| `policy.c` | Collection policy / thresholds |
+| `typeinfo.c` | Type metadata for tracing |
 | `barriers.c` | Write barriers / dirty slots |
 | `roots.c` | Root registration |
+| `debug.c` | Debug helpers |
 | `api.c` / `gc.h` | Public API |
 | `selftest.c` | Standalone tests |
 
 ## Notes
 
-Linked into experiments as needed; not required for every `rmoxc` build. See mark/sweep comments in sources for capacity and barrier behaviour (hardened in the 2.0–2.2 cycle).
+`gc_bundle.c` under `cute/runtime/` pulls these units together. The driver links `gc_bundle.c` into every executable build (alongside `rmox_rt.c`). Standalone GC tests: `make gc-test` when available.
