@@ -420,10 +420,24 @@ Type *analyze_expr(Compiler *c, AstNode *node) {
                 return node->type;
             }
 
-            if (callee_t && callee_t->kind == TYPE_FUNC && callee_t->return_type)
+            if (callee_t && callee_t->kind == TYPE_FUNC && callee_t->return_type) {
                 node->type = callee_t->return_type;
-            else
-                node->type = type_new(TYPE_INT);
+                return node->type;
+            }
+            //not a function / func-ptr: reject (e.g. var int x; x(1))
+            if (callee_t && callee_t->kind != TYPE_ERROR) {
+                const char *nm = (node->as.call.callee && node->as.call.callee->kind == AST_IDENT)
+                    ? node->as.call.callee->as.name : NULL;
+                if (nm)
+                    diag_error(c, node, "r3", "'%s' is not a function (type '%s')",
+                               nm, type_name(callee_t));
+                else
+                    diag_error(c, node, "r3", "call of non-function value (type '%s')",
+                               type_name(callee_t));
+                node->type = type_new(TYPE_ERROR);
+                return node->type;
+            }
+            node->type = type_new(TYPE_INT);
             return node->type;
         }
 
@@ -468,19 +482,30 @@ Type *analyze_expr(Compiler *c, AstNode *node) {
 
         case AST_INDEX: {
             Type *ot = analyze_expr(c, node->as.access.object);
-            if (node->as.access.index)
-                analyze_expr(c, node->as.access.index);
+            Type *it = node->as.access.index ? analyze_expr(c, node->as.access.index) : NULL;
+            if (it && it->kind != TYPE_ERROR && it->kind != TYPE_INT && it->kind != TYPE_CHAR &&
+                it->kind != TYPE_ENUM) {
+                diag_error(c, node, "r3",
+                    "array index must be an integer type, got '%s'", type_name(it));
+            }
             if (ot && ot->kind == TYPE_PTR && ot->base) {
                 //ptr[array T [N]][i] -> T;  ptr[T][i] -> T
-
                 if (ot->base->kind == TYPE_ARRAY && ot->base->base)
                     node->type = ot->base->base;
                 else
                     node->type = ot->base;
             } else if (ot && ot->kind == TYPE_ARRAY && ot->base)
                 node->type = ot->base;
-            else
-                node->type = type_new(TYPE_INT);
+            else if (ot && ot->kind == TYPE_STRING) {
+                //string[i] -> char (if language allows); else reject
+                Type *ch = type_new(TYPE_CHAR);
+                node->type = ch;
+            } else if (ot && ot->kind != TYPE_ERROR) {
+                diag_error(c, node, "r3",
+                    "cannot index type '%s'", type_name(ot));
+                node->type = type_new(TYPE_ERROR);
+            } else
+                node->type = type_new(TYPE_ERROR);
             return node->type;
         }
 
@@ -507,18 +532,30 @@ Type *analyze_expr(Compiler *c, AstNode *node) {
                 diag_error(c, node, "r2", "no field '%s' in struct '%s'",
                            node->as.access.member,
                            obj_t->name ? obj_t->name : "?");
+                node->type = type_new(TYPE_ERROR);
+                return node->type;
             }
 
-            node->type = type_new(TYPE_INT);
+            if (obj_t && obj_t->kind != TYPE_ERROR) {
+                diag_error(c, node, "r3",
+                    "member access on non-struct type '%s'", type_name(obj_t));
+                node->type = type_new(TYPE_ERROR);
+                return node->type;
+            }
+            node->type = type_new(TYPE_ERROR);
             return node->type;
         }
 
         case AST_DEREF: {
             Type *ot = analyze_expr(c, node->as.access.object);
-            if (ot && ot->kind == TYPE_PTR && ot->base)
+            if (ot && ot->kind == TYPE_PTR && ot->base) {
                 node->type = ot->base;
-            else
-                node->type = type_new(TYPE_INT);
+            } else if (ot && ot->kind != TYPE_ERROR) {
+                diag_error(c, node, "r3",
+                    "dereference of non-pointer type '%s'", type_name(ot));
+                node->type = type_new(TYPE_ERROR);
+            } else
+                node->type = type_new(TYPE_ERROR);
             return node->type;
         }
 
