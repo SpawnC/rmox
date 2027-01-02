@@ -135,6 +135,7 @@ static int escape_value(char e) {
 static Token string_literal(Compiler *c, int line, int col) {
 
     const char *body = c->current;
+    int bad_esc = 0;
     while (!at_end(c) && peek(c) != '"') {
         if (peek(c) == '\n')
             return error_token(c, line, col, "unterminated string literal (newline in string)", NULL);
@@ -143,8 +144,9 @@ static Token string_literal(Compiler *c, int line, int col) {
             if (at_end(c)) break;
             if (escape_value(peek(c)) < 0) {
                 char buf[3] = { '\\', peek(c), 0 };
-                Token t = make_token(c, TOK_ERROR, c->line, c->col - 1);
-                error_at(c, &t, "unknown escape sequence '%s'", buf);
+                Token err = make_token(c, TOK_ERROR, c->line, c->col - 1);
+                error_at(c, &err, "unknown escape sequence '%s'", buf);
+                bad_esc = 1;
                 advance(c);
                 continue;
             }
@@ -156,6 +158,8 @@ static Token string_literal(Compiler *c, int line, int col) {
 
     const char *body_end = c->current;
     advance(c);
+    if (bad_esc)
+        return make_token(c, TOK_ERROR, line, col);
     Token t = make_token(c, TOK_STRING_LIT, line, col);
     t.start  = body;
     t.length = (int)(body_end - body);
@@ -204,6 +208,11 @@ static Token number_literal(Compiler *c, int line, int col) {
         if (peek(c) != '0' && peek(c) != '1')
             return error_token(c, line, col, "binary literal has no digits", NULL);
         while (peek(c) == '0' || peek(c) == '1') advance(c);
+        //0b102 -> digit out of range for base 2
+        if (isdigit((unsigned char)peek(c))) {
+            while (is_ident_char(peek(c))) advance(c);
+            return error_token(c, line, col, "invalid digit in binary literal", NULL);
+        }
     } else {
         while (isdigit((unsigned char)peek(c))) advance(c);
         if (peek(c) == '.' && isdigit((unsigned char)peek_next(c))) {
